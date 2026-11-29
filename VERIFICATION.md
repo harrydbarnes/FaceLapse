@@ -13,3 +13,5 @@ Baseline: v0.12.3 (5c9fbf3). Application ID: com.facelapse.app. The repository c
 ## Release gates
 
 Physical-device Google Photos selection, manual TalkBack, tablet and large-text checks, low-storage recovery, year-sized import performance, cross-app playback, a production-signed upgrade and Play internal-track update require recorded results before publication. A test using MediaMetadataRetriever checks the file independently of the FaceLapse player but does not exercise another app's UI. Debug signing does not establish the existing production signing identity.
+
+GitHub Actions run 46319464678 built both debug variants and the instrumentation APK. Both debug lint checks and both variant unit-test tasks passed. The debug APK was uploaded. Device execution stopped before installation because sdkmanager was absent from PATH. The workflow now resolves it from the Android SDK.
