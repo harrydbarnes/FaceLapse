@@ -6,7 +6,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -57,7 +59,7 @@ fun FaceOverlay(
             val scaleY = imgH / originalH
 
             Canvas(
-                modifier = Modifier
+                modifier = Modifier.fillMaxSize()
                     .onSizeChanged { canvasSize = it }
                     .pointerInput(faces, imgW, imgH, canvasSize) {
                         detectTapGestures { tapOffset ->

@@ -37,7 +37,7 @@ jobs:
           trap 'rm -f "$SIGNING_STORE"' EXIT
           test -n "$KEYSTORE_B64"
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$SIGNING_STORE"
-          ./gradlew -PreleaseVersion="${GITHUB_REF_NAME#v}" testDebugUnitTest lintRelease assembleGithubRelease bundlePlayRelease
+          ./gradlew -PreleaseVersion="${GITHUB_REF_NAME#v}" testGithubDebugUnitTest testPlayDebugUnitTest lintGithubRelease lintPlayRelease assembleGithubRelease bundlePlayRelease
           mkdir dist
           cp app/build/outputs/apk/github/release/*.apk dist/FaceLapse.apk
           cp app/build/outputs/bundle/playRelease/*.aab dist/FaceLapse.aab

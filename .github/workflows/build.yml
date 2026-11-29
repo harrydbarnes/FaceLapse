@@ -21,7 +21,7 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
-      - run: ./gradlew assembleDebug lintDebug testDebugUnitTest assembleGithubDebugAndroidTest
+      - run: ./gradlew assembleDebug lintGithubDebug lintPlayDebug testGithubDebugUnitTest testPlayDebugUnitTest assembleGithubDebugAndroidTest
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: github-debug

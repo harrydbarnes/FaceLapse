@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.Alignment
@@ -128,7 +129,7 @@ fun ProjectDetailScreen(
     var selectedPhotoForEditing by remember { mutableStateOf<Photo?>(null) }
 
     // Logic for Floating Button: Show "Detect" if photos exist but none are processed
-    val showDetectFab = photos.isNotEmpty() && photos.none { it.isProcessed }
+
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -152,7 +153,7 @@ fun ProjectDetailScreen(
                 val titleModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null && currentProject != null) {
                     with(sharedTransitionScope) {
                          Modifier.sharedElement(
-                             state = rememberSharedContentState(key = "project-title-${currentProject.id}"),
+                             sharedContentState = rememberSharedContentState(key = "project-title-${currentProject.id}"),
                              animatedVisibilityScope = animatedVisibilityScope
                          )
                     }
@@ -242,13 +243,6 @@ fun ProjectDetailScreen(
             }
         },
         floatingActionButton = {
-            if (showDetectFab) {
-                ExtendedFloatingActionButton(
-                    onClick = { viewModel.processFaces() },
-                    icon = { Icon(Icons.Default.Face, stringResource(R.string.action_detect_faces)) },
-                    text = { Text(stringResource(R.string.action_detect_faces)) }
-                )
-            } else {
                 FloatingActionButton(
                     onClick = {
                         photoPickerLauncher.launch(
@@ -258,7 +252,6 @@ fun ProjectDetailScreen(
                 ) {
                     Icon(Icons.Default.Add, contentDescription = stringResource(R.string.action_add_photos))
                 }
-            }
         }
     ) { padding ->
         Box(modifier = Modifier.padding(padding)) {
@@ -290,16 +283,9 @@ fun ProjectDetailScreen(
             }
 
             if (isProcessing || isGenerating) {
-                 Box(
-                    modifier = Modifier.fillMaxSize().padding(padding),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator()
-                        Text(progress ?: if (isGenerating) "Rendering preview" else "Aligning faces")
-                        TextButton(onClick = viewModel::cancelWork) { Text("Cancel") }
-                    }
-                }
+                AlertDialog(onDismissRequest = {}, title = { Text(if (isGenerating) "Creating timelapse" else "Preparing photos") },
+                    text = { Column { CircularProgressIndicator(); Text(progress ?: "Aligning faces") } },
+                    confirmButton = { TextButton(onClick = viewModel::cancelWork) { Text("Cancel") } })
             }
         }
     }
@@ -856,6 +842,13 @@ fun FaceSelectionDialog(
                             )
                         }
                     } else {
+                        if (detectedFaces.size > 1) {
+                            Row(modifier = Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
+                                detectedFaces.forEachIndexed { index, face ->
+                                    FilterChip(selected = face == selectedFace, onClick = { selectedFace = face }, label = { Text("Face ${index + 1}") })
+                                }
+                            }
+                        }
                         Text(
                             text = "Detected Faces: ${detectedFaces.size} (Tap face to select)",
                             modifier = Modifier.padding(8.dp),
@@ -969,12 +962,12 @@ fun PhotoItem(
                 horizontalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 if (!isFirst) {
-                    IconButton(onClick = onMoveUp, modifier = Modifier.size(24.dp)) {
+                    IconButton(onClick = onMoveUp, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back", tint = Color.White)
                     }
                 }
                 if (!isLast) {
-                    IconButton(onClick = onMoveDown, modifier = Modifier.size(24.dp)) {
+                    IconButton(onClick = onMoveDown, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Forward", tint = Color.White)
                     }
                 }
@@ -982,6 +975,7 @@ fun PhotoItem(
             Row(modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(4.dp)) {
+                if (!photo.isProcessed) Icon(Icons.Default.Info, "Needs review: centred crop", tint = Color.White)
                 if (photo.isProcessed) {
                     Icon(
                         Icons.Default.Face,
@@ -990,7 +984,7 @@ fun PhotoItem(
                         modifier = Modifier.size(16.dp)
                     )
                 }
-                IconButton(onClick = onDelete, modifier = Modifier.size(24.dp)) {
+                IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Delete, "Delete", tint = Color.Red)
                 }
             }

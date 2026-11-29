@@ -28,12 +28,18 @@ class ImageLoader @Inject constructor(@ApplicationContext private val context: C
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, this) }
     }
 
-    suspend fun getExifData(uri: Uri): ExifData? = withContext(Dispatchers.IO) {
+    suspend fun getExifData(uri: Uri, source: Uri = uri): ExifData? = withContext(Dispatchers.IO) {
         if (bounds(uri).outWidth <= 0) return@withContext null
         val tags = exif(uri)
         val stamp = tags?.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) ?: tags?.getAttribute(ExifInterface.TAG_DATETIME)
         val time = stamp?.let { runCatching { LocalDateTime.parse(it, DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")) }.getOrNull() }
-        ExifData(time ?: LocalDateTime.now(), tags?.rotationDegrees ?: 0)
+        val providerTime = if (time == null && source.scheme == "content") runCatching {
+            val column = android.provider.MediaStore.Images.ImageColumns.DATE_TAKEN
+            context.contentResolver.query(source, arrayOf(column), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getLong(cursor.getColumnIndexOrThrow(column)).takeIf { it > 0 } else null
+            }?.let { LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(it), java.time.ZoneId.systemDefault()) }
+        }.getOrNull() else null
+        ExifData(time ?: providerTime ?: LocalDateTime.now(), tags?.rotationDegrees ?: 0)
     }
 
     suspend fun loadOptimizedBitmap(uri: Uri, maxSide: Int): LoadedBitmap? = withContext(Dispatchers.IO) {

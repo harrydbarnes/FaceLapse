@@ -226,7 +226,7 @@ fun ProjectItem(
             val titleModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
                 with(sharedTransitionScope) {
                     Modifier.sharedElement(
-                        state = rememberSharedContentState(key = "project-title-${project.id}"),
+                        sharedContentState = rememberSharedContentState(key = "project-title-${project.id}"),
                         animatedVisibilityScope = animatedVisibilityScope
                     )
                 }

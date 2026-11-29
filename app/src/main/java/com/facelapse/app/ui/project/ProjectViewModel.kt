@@ -33,11 +33,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -56,10 +53,8 @@ class ProjectViewModel @Inject constructor(
 ) : ViewModel() {
 
     companion object {
-        private val filenameTimestampFormatter = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")
         private val SAFE_FILENAME_REGEX = Regex("[^a-zA-Z0-9.-]")
         private const val GIF_SAFE_SHORTEST_SIDE_PX = 480f
-        private const val MAX_CONCURRENT_FACE_PROCESSING = 4
     }
 
     private val _projectId = MutableStateFlow<String?>(null)
@@ -159,7 +154,7 @@ class ProjectViewModel @Inject constructor(
                                 file.outputStream().use { output -> input.copyTo(output) }
                             } ?: error("Photo unavailable")
                             val local = Uri.fromFile(file)
-                            val metadata = imageLoader.getExifData(local) ?: error("Unreadable photo")
+                            val metadata = imageLoader.getExifData(local, uri) ?: error("Unreadable photo")
                             repository.insertImported(Photo(id, pid, local.toString(), metadata.timestamp,
                                 0, false, null, null, null, null, metadata.rotation))
                             imported++
@@ -230,9 +225,11 @@ class ProjectViewModel @Inject constructor(
     }
 
     private suspend fun processFacesSpatial(photos: List<Photo>) {
+        var aligned = 0
         var previousFaceCenter: PointF? = null
 
         for (photo in photos) {
+            progress.value = "Aligning photo ${++aligned} of ${photos.size}"
             val result = faceDetectorHelper.detectFaces(Uri.parse(photo.originalUri))
             val faces = result.faces
             val width = result.width
@@ -392,7 +389,6 @@ class ProjectViewModel @Inject constructor(
             val currentPhotos = repository.getPhotosList(id)
 
             val safeName = project.name.replace(SAFE_FILENAME_REGEX, "_")
-            val timestamp = LocalDateTime.now().format(filenameTimestampFormatter)
 
             val isDateOverlayEnabled = project.isDateOverlayEnabled
             val dateFontSize = settingsRepository.dateFontSize.first()

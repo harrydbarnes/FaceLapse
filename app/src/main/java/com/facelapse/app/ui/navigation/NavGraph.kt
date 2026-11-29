@@ -102,7 +102,7 @@ fun HomeAdaptiveRoute(
         },
         detailPane = {
             AnimatedPane {
-                val projectId = navigator.currentDestination?.content
+                val projectId = navigator.currentDestination?.contentKey
                 if (projectId != null) {
                     // Use projectId as key to ensure we get a ViewModel instance scoped to the current project selection
                     // This allows sharing the same instance between Detail and Audit views as long as projectId is constant
