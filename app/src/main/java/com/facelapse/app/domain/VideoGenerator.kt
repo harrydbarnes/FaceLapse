@@ -86,6 +86,7 @@ class VideoGenerator @Inject constructor(
         }
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     suspend fun generateVideo(photos: List<Photo>, outputFile: File, isDateOverlayEnabled: Boolean,
         dateFontSize: Int, dateFormat: String, fps: Float, targetWidth: Int, targetHeight: Int,
         audioUri: Uri?, faceScale: Float, progress: (String) -> Unit): Boolean = withContext(Dispatchers.IO) {
