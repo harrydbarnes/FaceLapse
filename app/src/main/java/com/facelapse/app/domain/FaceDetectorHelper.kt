@@ -31,16 +31,16 @@ class FaceDetectorHelper @Inject constructor(
     // Changed return type to FaceDetectionResult
     suspend fun detectFaces(uri: Uri): FaceDetectionResult {
         return withContext(Dispatchers.IO) {
-            val bitmap = imageLoader.loadUprightBitmap(uri) ?: return@withContext FaceDetectionResult(emptyList(), 0, 0)
+            val loaded = imageLoader.loadOptimizedBitmap(uri, 1024) ?: return@withContext FaceDetectionResult(emptyList(), 0, 0)
             try {
-                detectFaces(bitmap)
+                detectFaces(loaded.bitmap, loaded.sampleSize)
             } finally {
-                bitmap.recycle()
+                loaded.bitmap.recycle()
             }
         }
     }
 
-    suspend fun detectFaces(bitmap: Bitmap): FaceDetectionResult {
+    private suspend fun detectFaces(bitmap: Bitmap, sample: Int): FaceDetectionResult {
         return withContext(Dispatchers.Default) {
             val width = bitmap.width
             val height = bitmap.height
@@ -49,7 +49,10 @@ class FaceDetectorHelper @Inject constructor(
                 val inputImage = InputImage.fromBitmap(bitmap, 0)
                 val task = detector.process(inputImage)
                 val faces = Tasks.await(task) // Return list of faces
-                FaceDetectionResult(faces, width, height)
+                FaceDetectionResult(faces.map {
+                    val b = it.boundingBox
+                    DetectedFace(android.graphics.Rect(b.left * sample, b.top * sample, b.right * sample, b.bottom * sample))
+                }, width * sample, height * sample)
             } catch (e: Exception) {
                 android.util.Log.e("FaceDetectorHelper", "Error detecting faces", e)
                 FaceDetectionResult(emptyList(), width, height)

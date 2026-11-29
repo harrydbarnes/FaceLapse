@@ -1,7 +1,7 @@
 package com.facelapse.app.ui.project
 
 import com.facelapse.app.domain.model.Photo
-import com.google.mlkit.vision.face.Face
+import com.facelapse.app.domain.DetectedFace as Face
 import kotlin.math.abs
 
 fun findMatchingFace(faces: List<Face>, photo: Photo): Face? {

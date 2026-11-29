@@ -49,10 +49,13 @@ object DatabaseModule {
                 """)
 
                 // 3. Drop old table
+                database.execSQL("CREATE TEMP TABLE saved_photos AS SELECT * FROM photos")
                 database.execSQL("DROP TABLE projects")
 
                 // 4. Rename new table
                 database.execSQL("ALTER TABLE projects_new RENAME TO projects")
+                database.execSQL("INSERT OR IGNORE INTO photos SELECT * FROM saved_photos")
+                database.execSQL("DROP TABLE saved_photos")
             }
         }
 
@@ -65,7 +68,13 @@ object DatabaseModule {
 
         val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
             override fun migrate(database: androidx.sqlite.db.SupportSQLiteDatabase) {
-                database.execSQL("ALTER TABLE projects ADD COLUMN targetEmbedding BLOB DEFAULT NULL")
+                val hasEmbedding = database.query("PRAGMA table_info(projects)").use { cursor ->
+                    val name = cursor.getColumnIndexOrThrow("name")
+                    var found = false
+                    while (cursor.moveToNext()) if (cursor.getString(name) == "targetEmbedding") found = true
+                    found
+                }
+                if (!hasEmbedding) database.execSQL("ALTER TABLE projects ADD COLUMN targetEmbedding BLOB DEFAULT NULL")
             }
         }
 

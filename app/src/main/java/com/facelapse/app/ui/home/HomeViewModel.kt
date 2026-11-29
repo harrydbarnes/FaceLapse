@@ -17,10 +17,10 @@ class HomeViewModel @Inject constructor(
 ) : ViewModel() {
     val projects = repository.getAllProjects()
 
-    fun createProject(name: String) {
+    fun createProject(name: String, onCreated: (String) -> Unit = {}) {
         viewModelScope.launch {
             val (defaultFps, defaultExportGif) = settingsRepository.projectDefaults.first()
-            repository.createProject(name, defaultFps, defaultExportGif)
+            onCreated(repository.createProject(name, defaultFps, defaultExportGif, settingsRepository.isDateOverlayEnabled.first()))
         }
     }
 

@@ -39,6 +39,9 @@ interface ProjectDao {
 
 @Dao
 interface PhotoDao {
+    @Query("UPDATE photos SET sortOrder = sortOrder + 1 WHERE projectId = :project AND sortOrder >= :start")
+    suspend fun shiftFrom(project: String, start: Int)
+
     @Query("SELECT * FROM photos WHERE projectId = :projectId ORDER BY sortOrder ASC")
     fun getPhotosForProject(projectId: String): Flow<List<PhotoEntity>>
 

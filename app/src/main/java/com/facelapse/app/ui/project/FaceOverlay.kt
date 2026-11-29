@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
 import com.facelapse.app.domain.model.Photo
-import com.google.mlkit.vision.face.Face
+import com.facelapse.app.domain.DetectedFace as Face
 import kotlin.math.min
 
 @Composable

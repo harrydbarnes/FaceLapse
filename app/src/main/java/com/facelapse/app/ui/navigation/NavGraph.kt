@@ -1,5 +1,6 @@
 package com.facelapse.app.ui.navigation
 
+import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -56,6 +57,8 @@ fun HomeAdaptiveRoute(
     animatedVisibilityScope: AnimatedVisibilityScope,
     onNavigateToSettings: () -> Unit
 ) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var pending by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
     val navigator = rememberListDetailPaneScaffoldNavigator<String>()
 
     // State to track if Face Audit is active within the Detail pane
@@ -70,7 +73,7 @@ fun HomeAdaptiveRoute(
     // Only enable navigator back handler if Face Audit is NOT active
     // This ensures we don't pop the detail pane entirely when just trying to exit Face Audit
     BackHandler(enabled = !isFaceAuditActive && navigator.canNavigateBack()) {
-        navigator.navigateBack()
+        scope.launch { navigator.navigateBack() }
     }
 
     ListDetailPaneScaffold(
@@ -84,7 +87,12 @@ fun HomeAdaptiveRoute(
                     onProjectClick = { projectId ->
                         // Reset audit mode when selecting a project
                         isFaceAuditActive = false
-                        navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, projectId)
+                        scope.launch { navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, projectId) }
+                    },
+                    onImport = { id, photos ->
+                        pending = ArrayList(listOf(id) + photos.map { it.toString() })
+                        isFaceAuditActive = false
+                        scope.launch { navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, id) }
                     },
                     onSettingsClick = onNavigateToSettings,
                     sharedTransitionScope = sharedTransitionScope,
@@ -100,8 +108,12 @@ fun HomeAdaptiveRoute(
                     // This allows sharing the same instance between Detail and Audit views as long as projectId is constant
                     val projectViewModel: ProjectViewModel = hiltViewModel(key = projectId)
 
-                    LaunchedEffect(projectId) {
+                    LaunchedEffect(projectId, pending) {
                         projectViewModel.setProjectId(projectId)
+                        pending?.takeIf { it.firstOrNull() == projectId }?.let { entries ->
+                            projectViewModel.addPhotos(entries.drop(1).map { android.net.Uri.parse(it) })
+                            pending = null
+                        }
                     }
 
                     if (isFaceAuditActive) {
@@ -112,7 +124,7 @@ fun HomeAdaptiveRoute(
                     } else {
                         ProjectDetailScreen(
                             viewModel = projectViewModel,
-                            onBackClick = { navigator.navigateBack() },
+                            onBackClick = { scope.launch { navigator.navigateBack() } },
                             onNavigateToFaceAudit = { isFaceAuditActive = true },
                             sharedTransitionScope = sharedTransitionScope,
                             animatedVisibilityScope = animatedVisibilityScope

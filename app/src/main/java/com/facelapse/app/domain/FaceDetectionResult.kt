@@ -1,9 +1,6 @@
 package com.facelapse.app.domain
 
-import com.google.mlkit.vision.face.Face
+import android.graphics.Rect
 
-data class FaceDetectionResult(
-    val faces: List<Face>,
-    val width: Int,
-    val height: Int
-)
+data class DetectedFace(val boundingBox: Rect)
+data class FaceDetectionResult(val faces: List<DetectedFace>, val width: Int, val height: Int)

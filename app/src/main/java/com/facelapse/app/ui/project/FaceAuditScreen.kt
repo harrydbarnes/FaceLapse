@@ -1,5 +1,6 @@
 package com.facelapse.app.ui.project
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -25,7 +26,7 @@ fun FaceAuditScreen(
     viewModel: ProjectViewModel,
     onBackClick: () -> Unit
 ) {
-    val photos by viewModel.photos.collectAsState(initial = emptyList())
+    val photos by viewModel.photos.collectAsStateWithLifecycle(initialValue = emptyList())
     val pagerState = rememberPagerState(pageCount = { photos.size })
     val scope = rememberCoroutineScope()
 
