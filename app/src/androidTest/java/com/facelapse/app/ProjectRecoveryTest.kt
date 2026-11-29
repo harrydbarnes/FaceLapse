@@ -14,10 +14,15 @@ import org.junit.runner.RunWith
 class ProjectRecoveryTest {
     @Test fun bothHistoricalVersionFourLayoutsKeepProjectsAndPhotos() = runBlocking {
         // The instrumentation package has its own database directory.
-        val context = InstrumentationRegistry.getInstrumentation().context
+        val target = InstrumentationRegistry.getInstrumentation().targetContext
+        val context = object : android.content.ContextWrapper(target) {
+            override fun getApplicationContext(): Context = this
+            override fun getDatabasePath(name: String) = target.getDatabasePath("migration-test-$name")
+            override fun deleteDatabase(name: String) = SQLiteDatabase.deleteDatabase(getDatabasePath(name))
+        }
         for (hasEmbedding in listOf(false, true)) {
             context.deleteDatabase("facelapse.db")
-            context.openOrCreateDatabase("facelapse.db", Context.MODE_PRIVATE, null).use { old ->
+            SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath("facelapse.db").also { it.parentFile!!.mkdirs() }, null).use { old ->
                 val optional = if (hasEmbedding) ", targetEmbedding BLOB" else ""
                 old.execSQL("CREATE TABLE projects (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, createdAt INTEGER NOT NULL, isDateOverlayEnabled INTEGER NOT NULL, fps REAL NOT NULL, exportAsGif INTEGER NOT NULL, faceScale REAL NOT NULL, aspectRatio TEXT NOT NULL$optional)")
                 old.execSQL("CREATE TABLE photos (id TEXT NOT NULL PRIMARY KEY, projectId TEXT NOT NULL, originalUri TEXT NOT NULL, timestamp INTEGER NOT NULL, sortOrder INTEGER NOT NULL, isProcessed INTEGER NOT NULL, faceX REAL, faceY REAL, faceWidth REAL, faceHeight REAL, rotation INTEGER NOT NULL, FOREIGN KEY(projectId) REFERENCES projects(id) ON DELETE CASCADE)")
