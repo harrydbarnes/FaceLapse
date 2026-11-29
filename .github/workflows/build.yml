@@ -33,7 +33,9 @@ jobs:
           sudo chmod a+rw /dev/kvm
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
           sdkmanager "system-images;android-35;google_apis;x86_64"
-          echo no | avdmanager create avd -n tests -k "system-images;android-35;google_apis;x86_64"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --force --device pixel_6 -n tests -k "system-images;android-35;google_apis;x86_64"
           "$ANDROID_HOME/emulator/emulator" -avd tests -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
           emulator_pid=$!
           trap 'tail -100 "$RUNNER_TEMP/emulator.log"' ERR
