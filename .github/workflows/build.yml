@@ -29,12 +29,20 @@ jobs:
           if-no-files-found: error
       - name: Run device regression tests
         run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc
           sudo chmod a+rw /dev/kvm
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
           sdkmanager "system-images;android-35;google_apis;x86_64"
           echo no | avdmanager create avd -n tests -k "system-images;android-35;google_apis;x86_64"
           "$ANDROID_HOME/emulator/emulator" -avd tests -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          adb wait-for-device
+          emulator_pid=$!
+          trap 'tail -100 "$RUNNER_TEMP/emulator.log"' ERR
+          for attempt in {1..90}; do
+            kill -0 "$emulator_pid"
+            adb devices | grep -qE "emulator-[0-9]+[[:space:]]+device" && break
+            sleep 2
+          done
+          timeout 15 adb wait-for-device
           timeout 360 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
           ./gradlew connectedGithubDebugAndroidTest
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
