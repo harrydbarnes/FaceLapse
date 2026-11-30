@@ -1,5 +1,6 @@
 package com.facelapse.app.ui.settings
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -43,10 +44,10 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
     onBackClick: () -> Unit
 ) {
-    val isDateOverlayEnabled by viewModel.isDateOverlayEnabled.collectAsState(initial = true)
-    val showDayOfWeek by viewModel.showDayOfWeek.collectAsState(initial = false)
-    val defaultFps by viewModel.defaultFps.collectAsState(initial = 10f)
-    val defaultExportGif by viewModel.defaultExportGif.collectAsState(initial = false)
+    val isDateOverlayEnabled by viewModel.isDateOverlayEnabled.collectAsStateWithLifecycle(initialValue = true)
+    val showDayOfWeek by viewModel.showDayOfWeek.collectAsStateWithLifecycle(initialValue = false)
+    val defaultFps by viewModel.defaultFps.collectAsStateWithLifecycle(initialValue = 10f)
+    val defaultExportGif by viewModel.defaultExportGif.collectAsStateWithLifecycle(initialValue = false)
 
     var showConfirmDialog by remember { mutableStateOf(false) }
     val decimalFormat = remember { DecimalFormat("#.##") }
@@ -120,6 +121,9 @@ fun SettingsScreen(
             ) {
                 Text("Apply to All Existing Projects")
             }
+            Spacer(Modifier.height(24.dp))
+            Text("Photos, projects and face detection stay on this device. Deleting a project removes its imported copies.")
+            UpdateSettings()
         }
     }
 

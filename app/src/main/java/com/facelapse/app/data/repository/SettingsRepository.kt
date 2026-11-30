@@ -31,19 +31,19 @@ class SettingsRepository @Inject constructor(
         val DEFAULT_FPS_FLOAT = floatPreferencesKey("default_fps_v2") // Using v2 for Float migration
         val DEFAULT_EXPORT_GIF = booleanPreferencesKey("default_export_gif")
 
-        // Removed old Int key usage internally but kept if needed for migration logic (not needed here)
+        private val LEGACY_FPS = intPreferencesKey("default_fps")
     }
 
     val isDateOverlayEnabled: Flow<Boolean> = dataStore.data.map { it[DATE_OVERLAY_ENABLED] ?: true }
     val dateFontSize: Flow<Int> = dataStore.data.map { it[DATE_FONT_SIZE] ?: 40 }
     val dateFormat: Flow<String> = dataStore.data.map { it[DATE_FORMAT] ?: "dd.MM.yyyy" }
     val showDayOfWeek: Flow<Boolean> = dataStore.data.map { it[SHOW_DAY_OF_WEEK] ?: false }
-    val defaultFps: Flow<Float> = dataStore.data.map { it[DEFAULT_FPS_FLOAT] ?: 10f }
+    val defaultFps: Flow<Float> = dataStore.data.map { it[DEFAULT_FPS_FLOAT] ?: it[LEGACY_FPS]?.toFloat() ?: 10f }
     val defaultExportGif: Flow<Boolean> = dataStore.data.map { it[DEFAULT_EXPORT_GIF] ?: false }
 
     val projectDefaults: Flow<Pair<Float, Boolean>> = dataStore.data.map { preferences ->
         Pair(
-            preferences[DEFAULT_FPS_FLOAT] ?: 10f,
+            preferences[DEFAULT_FPS_FLOAT] ?: preferences[LEGACY_FPS]?.toFloat() ?: 10f,
             preferences[DEFAULT_EXPORT_GIF] ?: false
         )
     }

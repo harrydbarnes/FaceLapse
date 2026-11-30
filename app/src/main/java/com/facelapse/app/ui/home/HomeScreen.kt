@@ -1,5 +1,6 @@
 package com.facelapse.app.ui.home
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
@@ -66,19 +67,38 @@ private val defaultProjectNameFormatter = DateTimeFormatter.ofPattern("MMM dd, y
 fun HomeScreen(
     viewModel: HomeViewModel = hiltViewModel(),
     onProjectClick: (String) -> Unit,
+    onImport: (String, List<android.net.Uri>) -> Unit,
     onSettingsClick: () -> Unit,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
-    val projects by viewModel.projects.collectAsState(initial = emptyList())
+    val projects by viewModel.projects.collectAsStateWithLifecycle(initialValue = emptyList())
     var showCreateDialog by remember { mutableStateOf(false) }
     var projectToDelete by remember { mutableStateOf<Project?>(null) }
 
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia()
+    ) { photos ->
+        if (photos.isNotEmpty()) viewModel.createProject(defaultProjectNameFormatter.format(java.time.LocalDate.now())) { id -> onImport(id, photos) }
+    }
+    val importPhotos = {
+        picker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val preferences = remember { context.getSharedPreferences("welcome", android.content.Context.MODE_PRIVATE) }
+    var welcome by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(!preferences.getBoolean("seen", false)) }
+    fun dismissWelcome() { preferences.edit().putBoolean("seen", true).apply(); welcome = false }
+    if (welcome) AlertDialog(onDismissRequest = ::dismissWelcome,
+        title = { Text("Your photos, one timelapse") },
+        text = { Text("Choose photos of the same person. FaceLapse keeps a private copy on this device, lines up faces and lets you check each frame before sharing.") },
+        confirmButton = { Button(onClick = { dismissWelcome(); importPhotos() }) { Text("Choose photos") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = ::dismissWelcome) { Text("Skip") } })
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("FaceLapse") },
                 actions = {
+                    IconButton(onClick = { showCreateDialog = true }) { Icon(Icons.Default.Add, "Create empty project") }
                     IconButton(onClick = onSettingsClick) {
                         Icon(Icons.Default.Settings, contentDescription = "Settings")
                     }
@@ -86,9 +106,7 @@ fun HomeScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { showCreateDialog = true }) {
-                Icon(Icons.Default.Add, contentDescription = "Create Project")
-            }
+            androidx.compose.material3.ExtendedFloatingActionButton(onClick = importPhotos, icon = { Icon(Icons.Default.Add, null) }, text = { Text("Import photos") })
         }
     ) { padding ->
         LazyColumn(
@@ -157,7 +175,7 @@ fun HomeScreen(
         CreateProjectDialog(
             onDismiss = { showCreateDialog = false },
             onCreate = { name ->
-                viewModel.createProject(name)
+                viewModel.createProject(name, onProjectClick)
                 showCreateDialog = false
             }
         )
@@ -208,7 +226,7 @@ fun ProjectItem(
             val titleModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
                 with(sharedTransitionScope) {
                     Modifier.sharedElement(
-                        state = rememberSharedContentState(key = "project-title-${project.id}"),
+                        sharedContentState = rememberSharedContentState(key = "project-title-${project.id}"),
                         animatedVisibilityScope = animatedVisibilityScope
                     )
                 }
@@ -285,7 +303,7 @@ private fun EmptyProjectState(modifier: Modifier = Modifier) {
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = stringResource(R.string.empty_project_state_subtitle),
+            text = "Import photos to create your first timelapse.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center

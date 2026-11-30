@@ -1,0 +1,1 @@
+Eileen Collins portrait by NASA, public domain. Source: scikit-image 0.25.2, skimage/data/astronaut.png. Resized for the device regression suite.

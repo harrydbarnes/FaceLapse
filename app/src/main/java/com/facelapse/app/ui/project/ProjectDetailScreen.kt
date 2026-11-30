@@ -1,5 +1,6 @@
 package com.facelapse.app.ui.project
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -33,6 +34,10 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -68,7 +73,7 @@ import com.facelapse.app.R
 import com.facelapse.app.domain.FaceDetectionResult
 import com.facelapse.app.domain.model.Photo
 import com.facelapse.app.domain.model.Project
-import com.google.mlkit.vision.face.Face
+import com.facelapse.app.domain.DetectedFace as Face
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.min
@@ -83,15 +88,22 @@ fun ProjectDetailScreen(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
-    val project by viewModel.project.collectAsState(initial = null)
-    val photos by viewModel.photos.collectAsState(initial = emptyList())
-    val isProcessing by viewModel.isProcessing.collectAsState()
-    val isGenerating by viewModel.isGenerating.collectAsState()
-    val selectedPhotoIds by viewModel.selectedPhotoIds.collectAsState()
-    val exportResult by viewModel.exportResult.collectAsState()
+    val project by viewModel.project.collectAsStateWithLifecycle(initialValue = null)
+    val photos by viewModel.photos.collectAsStateWithLifecycle(initialValue = emptyList())
+    val isProcessing by viewModel.isProcessing.collectAsStateWithLifecycle()
+    val isGenerating by viewModel.isGenerating.collectAsStateWithLifecycle()
+    val selectedPhotoIds by viewModel.selectedPhotoIds.collectAsStateWithLifecycle()
+    val exportResult by viewModel.exportResult.collectAsStateWithLifecycle()
 
+    var reviewing by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val message by viewModel.message.collectAsStateWithLifecycle()
+    val progress by viewModel.progress.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(message) {
+        message?.let { snackbar.showSnackbar(it); viewModel.message.value = null }
+    }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia()
@@ -117,9 +129,10 @@ fun ProjectDetailScreen(
     var selectedPhotoForEditing by remember { mutableStateOf<Photo?>(null) }
 
     // Logic for Floating Button: Show "Detect" if photos exist but none are processed
-    val showDetectFab = photos.isNotEmpty() && photos.none { it.isProcessed }
+
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             if (selectedPhotoIds.isNotEmpty()) {
                 TopAppBar(
@@ -140,7 +153,7 @@ fun ProjectDetailScreen(
                 val titleModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null && currentProject != null) {
                     with(sharedTransitionScope) {
                          Modifier.sharedElement(
-                             state = rememberSharedContentState(key = "project-title-${currentProject.id}"),
+                             sharedContentState = rememberSharedContentState(key = "project-title-${currentProject.id}"),
                              animatedVisibilityScope = animatedVisibilityScope
                          )
                     }
@@ -162,14 +175,13 @@ fun ProjectDetailScreen(
                     },
                     actions = {
                         // Standard Top Bar Actions
-                        val isTargetSet = project?.targetEmbedding != null
-                        ActionTooltip(tooltip = if (isTargetSet) stringResource(R.string.action_re_align_smart) else stringResource(R.string.action_align_faces)) {
+                        ActionTooltip(tooltip = stringResource(R.string.action_align_faces)) {
                             IconButton(
                                 onClick = { viewModel.processFaces() },
                                 enabled = !isProcessing && photos.isNotEmpty()
                             ) {
                                 Icon(
-                                    if (isTargetSet) Icons.Default.AutoFixHigh else Icons.Default.Face,
+                                    Icons.Default.Face,
                                     contentDescription = stringResource(R.string.action_align_faces)
                                 )
                             }
@@ -224,14 +236,13 @@ fun ProjectDetailScreen(
                 )
             }
         },
+        bottomBar = {
+            if (photos.isNotEmpty()) androidx.compose.material3.BottomAppBar {
+                Button(onClick = { reviewing = true }, enabled = !isProcessing && !isGenerating) { Text("Preview") }
+                TextButton(onClick = { showSettingsDialog = true }, enabled = !isProcessing && !isGenerating) { Text("Export options") }
+            }
+        },
         floatingActionButton = {
-            if (showDetectFab) {
-                ExtendedFloatingActionButton(
-                    onClick = { viewModel.processFaces() },
-                    icon = { Icon(Icons.Default.Face, stringResource(R.string.action_detect_faces)) },
-                    text = { Text(stringResource(R.string.action_detect_faces)) }
-                )
-            } else {
                 FloatingActionButton(
                     onClick = {
                         photoPickerLauncher.launch(
@@ -241,7 +252,6 @@ fun ProjectDetailScreen(
                 ) {
                     Icon(Icons.Default.Add, contentDescription = stringResource(R.string.action_add_photos))
                 }
-            }
         }
     ) { padding ->
         Box(modifier = Modifier.padding(padding)) {
@@ -273,14 +283,44 @@ fun ProjectDetailScreen(
             }
 
             if (isProcessing || isGenerating) {
-                 Box(
-                    modifier = Modifier.fillMaxSize().padding(padding),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
-                }
+                AlertDialog(onDismissRequest = {}, title = { Text(if (isGenerating) "Creating timelapse" else "Preparing photos") },
+                    text = { Column { CircularProgressIndicator(); Text(progress ?: "Aligning faces") } },
+                    confirmButton = { TextButton(onClick = viewModel::cancelWork) { Text("Cancel") } })
             }
         }
+    }
+
+    if (reviewing && photos.isNotEmpty()) project?.let { current ->
+        var index by remember { mutableIntStateOf(0) }
+        var playing by remember { mutableStateOf(false) }
+        val photo = photos[index.coerceIn(0, photos.lastIndex)]
+        val frame by produceState<android.graphics.Bitmap?>(null, photo, current) {
+            value = null
+            value = viewModel.previewFrame(photo, current)
+        }
+        LaunchedEffect(playing, photo, frame) {
+            if (playing && frame != null) {
+                kotlinx.coroutines.delay((1000f / current.fps).toLong())
+                index = (index + 1) % photos.size
+            }
+        }
+        AlertDialog(onDismissRequest = { reviewing = false }, title = { Text("Frame ${index + 1} of ${photos.size}") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    frame?.let { Image(it.asImageBitmap(), "Aligned frame", modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp)) }
+                    if (!photo.isProcessed) Text("Review this frame. A centred crop is used until a face is selected.")
+                    Row {
+                        TextButton(onClick = { playing = false; index-- }, enabled = index > 0) { Text("Back") }
+                        TextButton(onClick = { playing = !playing }) { Text(if (playing) "Pause" else "Play") }
+                        TextButton(onClick = { playing = false; index++ }, enabled = index < photos.lastIndex) { Text("Next") }
+                    }
+                    TextButton(onClick = { reviewing = false; selectedPhotoForEditing = photo }) { Text("Correct face") }
+                    val quality by viewModel.shortSide.collectAsStateWithLifecycle()
+                    TextButton(onClick = { viewModel.setQuality(if (quality == 1080) 720 else 1080) }) { Text("MP4 quality: ${quality}p") }
+                }
+            },
+            confirmButton = { Button(onClick = { reviewing = false; viewModel.exportVideo(context, audioUri) }) { Text("Export") } },
+            dismissButton = { TextButton(onClick = { reviewing = false }) { Text("Close") } })
     }
 
     // FACE SELECTION DIALOG
@@ -396,7 +436,7 @@ fun ProjectSettingsDialog(
         onDismissRequest = onDismiss,
         title = { Text("Project Settings") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 // Animation Speed
                 Column {
                     Text("Animation Speed: ${decimalFormat.format(fps)} FPS")
@@ -593,11 +633,26 @@ fun AudioPickerDialog(
 }
 
 @Composable
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 fun PreviewDialog(
     result: ExportResult,
     onDismiss: () -> Unit,
     onShare: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(result.mimeType)) { destination ->
+        if (destination != null) scope.launch {
+            val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    requireNotNull(context.contentResolver.openOutputStream(destination)).use { out ->
+                        result.file.inputStream().use { it.copyTo(out) }
+                    }
+                }.isSuccess
+            }
+            android.widget.Toast.makeText(context, if (saved) "Saved" else "Could not save the file", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -678,6 +733,7 @@ fun PreviewDialog(
                     ) {
                         Text("Close")
                     }
+                    Button(onClick = { save.launch("FaceLapse.${result.file.extension}") }) { Text("Save") }
                     Button(
                         onClick = onShare,
                         modifier = Modifier.weight(1f)
@@ -781,12 +837,19 @@ fun FaceSelectionDialog(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "No faces detected.",
+                                text = "No face found. This frame uses a centred crop.",
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.error
                             )
                         }
                     } else {
+                        if (detectedFaces.size > 1) {
+                            Row(modifier = Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
+                                detectedFaces.forEachIndexed { index, face ->
+                                    FilterChip(selected = face == selectedFace, onClick = { selectedFace = face }, label = { Text("Face ${index + 1}") })
+                                }
+                            }
+                        }
                         Text(
                             text = "Detected Faces: ${detectedFaces.size} (Tap face to select)",
                             modifier = Modifier.padding(8.dp),
@@ -798,30 +861,6 @@ fun FaceSelectionDialog(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Button(
-                            onClick = {
-                                selectedFace?.let {
-                                    viewModel.setTargetPerson(photo, it)
-                                    onDismiss()
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = selectedFace != null,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary
-                            )
-                        ) {
-                            Text("Track This Person")
-                        }
-
-                        if (selectedFace != null) {
-                            Text(
-                                text = "Sets this face as the target for the entire project.",
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.align(Alignment.CenterHorizontally)
-                            )
-                        }
-
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -924,12 +963,12 @@ fun PhotoItem(
                 horizontalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 if (!isFirst) {
-                    IconButton(onClick = onMoveUp, modifier = Modifier.size(24.dp)) {
+                    IconButton(onClick = onMoveUp, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back", tint = Color.White)
                     }
                 }
                 if (!isLast) {
-                    IconButton(onClick = onMoveDown, modifier = Modifier.size(24.dp)) {
+                    IconButton(onClick = onMoveDown, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Forward", tint = Color.White)
                     }
                 }
@@ -937,6 +976,7 @@ fun PhotoItem(
             Row(modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(4.dp)) {
+                if (!photo.isProcessed) Icon(Icons.Default.Info, "Needs review: centred crop", tint = Color.White)
                 if (photo.isProcessed) {
                     Icon(
                         Icons.Default.Face,
@@ -945,7 +985,7 @@ fun PhotoItem(
                         modifier = Modifier.size(16.dp)
                     )
                 }
-                IconButton(onClick = onDelete, modifier = Modifier.size(24.dp)) {
+                IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Delete, "Delete", tint = Color.Red)
                 }
             }

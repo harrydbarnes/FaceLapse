@@ -13,12 +13,11 @@ import com.facelapse.app.data.repository.ProjectRepository
 import com.facelapse.app.data.repository.SettingsRepository
 import com.facelapse.app.domain.FaceDetectionResult
 import com.facelapse.app.domain.FaceDetectorHelper
-import com.facelapse.app.domain.FaceRecognitionHelper
 import com.facelapse.app.domain.ImageLoader
 import com.facelapse.app.domain.VideoGenerator
 import com.facelapse.app.domain.model.Photo
 import com.facelapse.app.domain.model.Project
-import com.google.mlkit.vision.face.Face
+import com.facelapse.app.domain.DetectedFace as Face
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlin.math.hypot
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -34,11 +33,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -50,21 +46,15 @@ class ProjectViewModel @Inject constructor(
     private val repository: ProjectRepository,
     private val settingsRepository: SettingsRepository,
     private val faceDetectorHelper: FaceDetectorHelper,
-    private val faceRecognitionHelper: FaceRecognitionHelper,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: Context,
     private val videoGenerator: VideoGenerator,
     private val imageLoader: ImageLoader,
-    savedStateHandle: SavedStateHandle
+    private val savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
-    init {
-        addCloseable(faceRecognitionHelper)
-    }
-
     companion object {
-        private val filenameTimestampFormatter = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")
         private val SAFE_FILENAME_REGEX = Regex("[^a-zA-Z0-9.-]")
         private const val GIF_SAFE_SHORTEST_SIDE_PX = 480f
-        private const val MAX_CONCURRENT_FACE_PROCESSING = 4
     }
 
     private val _projectId = MutableStateFlow<String?>(null)
@@ -122,7 +112,8 @@ class ProjectViewModel @Inject constructor(
 
     fun deleteSelected() {
         viewModelScope.launch {
-            repository.deletePhotos(_selectedPhotoIds.value.toList())
+            val selected = _selectedPhotoIds.value
+            projectId?.let { repository.getPhotosList(it) }?.filter { it.id in selected }?.forEach { repository.deletePhoto(it) }
             clearSelection()
         }
     }
@@ -134,57 +125,62 @@ class ProjectViewModel @Inject constructor(
         }
     }
 
+    val message = MutableStateFlow<String?>(null)
+    val progress = MutableStateFlow<String?>(null)
+    private var importJob: kotlinx.coroutines.Job? = null
+    private var exportJob: kotlinx.coroutines.Job? = null
+
+    fun cancelWork() {
+        importJob?.cancel()
+        exportJob?.cancel()
+    }
+
     fun addPhotos(uris: List<Uri>) {
-        viewModelScope.launch {
-            val pid = projectId ?: return@launch
-            val currentCount = repository.getPhotosList(pid).size
-            val newPhotos = withContext(Dispatchers.IO) {
-                uris.mapIndexed { index, uri ->
-                    async {
-                        val exifData = imageLoader.getExifData(uri) ?: run {
-                            Log.w("ProjectViewModel", "Could not load EXIF data for URI: $uri")
-                            return@async null
+        val pid = projectId ?: return
+        if (importJob?.isActive == true) return
+        importJob = viewModelScope.launch {
+            var imported = 0
+            _isProcessing.value = true
+            try {
+                withContext(Dispatchers.IO) {
+                    val dir = repository.sourceDirectory(pid)
+                    dir.mkdirs()
+                    for ((index, uri) in uris.withIndex()) {
+                        progress.value = "Importing ${index + 1} of ${uris.size}"
+                        val id = UUID.randomUUID().toString()
+                        val file = File(dir, id)
+                        try {
+                            appContext.contentResolver.openInputStream(uri)?.use { input ->
+                                file.outputStream().use { output -> input.copyTo(output) }
+                            } ?: error("Photo unavailable")
+                            val local = Uri.fromFile(file)
+                            val metadata = imageLoader.getExifData(local, uri) ?: error("Unreadable photo")
+                            repository.insertImported(Photo(id, pid, local.toString(), metadata.timestamp,
+                                0, false, null, null, null, null, metadata.rotation))
+                            imported++
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            file.delete()
+                            if (dir.usableSpace < 5_000_000L) break
                         }
-                        Photo(
-                            id = UUID.randomUUID().toString(),
-                            projectId = pid,
-                            originalUri = uri.toString(),
-                            timestamp = exifData.timestamp,
-                            sortOrder = currentCount + index,
-                            isProcessed = false,
-                            faceX = null,
-                            faceY = null,
-                            faceWidth = null,
-                            faceHeight = null,
-                            rotation = exifData.rotation
-                        )
                     }
-                }.awaitAll().filterNotNull()
+                }
+                message.value = "Imported $imported of ${uris.size} photos." +
+                    if (imported < uris.size) " Check the source and available storage, then retry missing photos." else ""
+                if (imported > 0) {
+                    progress.value = "Aligning faces"
+                    processFacesInternal()
+                }
+            } finally {
+                _isProcessing.value = false
+                progress.value = null
             }
-            repository.addPhotos(newPhotos)
         }
     }
 
     fun movePhoto(photo: Photo, moveUp: Boolean) {
-        viewModelScope.launch {
-            val id = projectId ?: return@launch
-            val currentPhotos = repository.getPhotosList(id).toMutableList()
-            val index = currentPhotos.indexOfFirst { it.id == photo.id }
-            if (index == -1) return@launch
-
-            val newIndex = if (moveUp) index - 1 else index + 1
-            if (newIndex in 0 until currentPhotos.size) {
-                val otherPhoto = currentPhotos[newIndex]
-
-                // Swap sort orders
-                val updatedPhoto = photo.copy(sortOrder = otherPhoto.sortOrder)
-                val updatedOther = otherPhoto.copy(sortOrder = photo.sortOrder)
-
-                // Update in DB
-                repository.updatePhoto(updatedPhoto)
-                repository.updatePhoto(updatedOther)
-            }
-        }
+        viewModelScope.launch { repository.movePhoto(photo, moveUp) }
     }
 
     suspend fun getFacesForPhoto(photo: Photo): FaceDetectionResult {
@@ -204,44 +200,9 @@ class ProjectViewModel @Inject constructor(
         }
     }
 
-    fun setTargetPerson(photo: Photo, face: Face) {
-        viewModelScope.launch {
-            _isProcessing.value = true
-            val success = withContext(Dispatchers.Default) {
-                try {
-                    val loaded = imageLoader.loadOptimizedBitmap(Uri.parse(photo.originalUri), 1024, 1024)
-                    if (loaded != null) {
-                        try {
-                            val embedding = faceRecognitionHelper.getFaceEmbedding(loaded.bitmap, face)
-                            if (embedding != null) {
-                                val id = projectId
-                                if (id == null) return@withContext false
-                                val currentProject = repository.getProject(id)
-                                if (currentProject == null) return@withContext false
-                                repository.updateProject(currentProject.copy(targetEmbedding = embedding))
-                                return@withContext true
-                            }
-                        } finally {
-                            if (!loaded.bitmap.isRecycled) loaded.bitmap.recycle()
-                        }
-                    }
-                    false
-                } catch (e: Exception) {
-                    Log.e("ProjectViewModel", "Error setting target person", e)
-                    false
-                }
-            }
-
-            if (success) {
-                processFacesInternal()
-            } else {
-                _isProcessing.value = false
-            }
-        }
-    }
-
     fun processFaces() {
-        viewModelScope.launch {
+        if (_isProcessing.value) return
+        importJob = viewModelScope.launch {
             processFacesInternal()
         }
     }
@@ -256,87 +217,19 @@ class ProjectViewModel @Inject constructor(
 
         withContext(Dispatchers.Default) {
             try {
-                val project = repository.getProject(id)
-                val targetEmbedding = project?.targetEmbedding
-                val currentPhotos = repository.getPhotosList(id).sortedBy { it.sortOrder }
-
-                if (targetEmbedding != null) {
-                    processFacesWithTarget(currentPhotos, targetEmbedding)
-                } else {
-                    processFacesSpatial(currentPhotos)
-                }
+                processFacesSpatial(repository.getPhotosList(id))
             } finally {
                 _isProcessing.value = false
             }
         }
     }
 
-    private suspend fun processFacesWithTarget(photos: List<Photo>, targetEmbedding: FloatArray) {
-        withContext(Dispatchers.Default) {
-            val semaphore = kotlinx.coroutines.sync.Semaphore(MAX_CONCURRENT_FACE_PROCESSING)
-            val jobs = photos.map { photo ->
-                async {
-                    semaphore.acquire()
-                    try {
-                        val loaded = imageLoader.loadOptimizedBitmap(Uri.parse(photo.originalUri), 1024, 1024)
-                        if (loaded != null) {
-                        try {
-                            val result = faceDetectorHelper.detectFaces(loaded.bitmap)
-                            val faces = result.faces
-
-                            if (result.width == 0 || result.height == 0) {
-                                repository.updatePhoto(photo.copy(isProcessed = false))
-                                return@async
-                            }
-
-                            var bestCandidate: Face? = null
-                            var bestScore = -1f
-
-                            for (face in faces) {
-                                val embed = faceRecognitionHelper.getFaceEmbedding(loaded.bitmap, face)
-                                if (embed != null) {
-                                    val score = faceRecognitionHelper.calculateCosineSimilarity(embed, targetEmbedding)
-                                    if (score > bestScore) {
-                                        bestScore = score
-                                        bestCandidate = face
-                                    }
-                                }
-                            }
-
-                            val bestFace = if (bestScore > FaceRecognitionHelper.THRESHOLD) bestCandidate else null
-
-                            if (bestFace != null) {
-                                val updatedPhoto = photo.copy(
-                                    isProcessed = true,
-                                    faceX = bestFace.boundingBox.left.toFloat(),
-                                    faceY = bestFace.boundingBox.top.toFloat(),
-                                    faceWidth = bestFace.boundingBox.width().toFloat(),
-                                    faceHeight = bestFace.boundingBox.height().toFloat()
-                                )
-                                repository.updatePhoto(updatedPhoto)
-                            } else {
-                                repository.updatePhoto(photo.copy(isProcessed = false))
-                            }
-                        } finally {
-                            if (!loaded.bitmap.isRecycled) loaded.bitmap.recycle()
-                        }
-                    } else {
-                        // Failed to load, keep as unprocessed
-                        repository.updatePhoto(photo.copy(isProcessed = false))
-                    }
-                    } finally {
-                        semaphore.release()
-                    }
-                }
-            }
-            jobs.awaitAll()
-        }
-    }
-
     private suspend fun processFacesSpatial(photos: List<Photo>) {
+        var aligned = 0
         var previousFaceCenter: PointF? = null
 
         for (photo in photos) {
+            progress.value = "Aligning photo ${++aligned} of ${photos.size}"
             val result = faceDetectorHelper.detectFaces(Uri.parse(photo.originalUri))
             val faces = result.faces
             val width = result.width
@@ -413,6 +306,16 @@ class ProjectViewModel @Inject constructor(
         return PointF(centerX / imageWidth, centerY / imageHeight)
     }
 
+    val shortSide = savedStateHandle.getStateFlow("shortSide", 1080)
+    fun setQuality(value: Int) { savedStateHandle["shortSide"] = value }
+
+    suspend fun previewFrame(photo: Photo, project: Project): android.graphics.Bitmap? {
+        val (w, h) = Project.getDimensionsForAspectRatio(project.aspectRatio)
+        val format = (if (settingsRepository.showDayOfWeek.first()) "EEE " else "") + settingsRepository.dateFormat.first()
+        return videoGenerator.renderFrame(photo, w / 3, h / 3, project.faceScale,
+            project.isDateOverlayEnabled, settingsRepository.dateFontSize.first(), format)
+    }
+
     fun updateProjectSettings(fps: Float, exportAsGif: Boolean, isDateOverlayEnabled: Boolean, faceScale: Float, aspectRatio: String) {
         viewModelScope.launch {
             updateProjectInternal(fps, exportAsGif, isDateOverlayEnabled, faceScale, aspectRatio)
@@ -424,7 +327,8 @@ class ProjectViewModel @Inject constructor(
      * the export uses stale settings.
      */
     fun saveAndExport(context: Context, fps: Float, exportAsGif: Boolean, isDateOverlayEnabled: Boolean, faceScale: Float, aspectRatio: String, audioUri: Uri? = null) {
-        viewModelScope.launch {
+        if (exportJob?.isActive == true) return
+        exportJob = viewModelScope.launch {
             _isGenerating.value = true
             try {
                 val updatedProject = updateProjectInternal(fps, exportAsGif, isDateOverlayEnabled, faceScale, aspectRatio)
@@ -434,7 +338,8 @@ class ProjectViewModel @Inject constructor(
                 } else {
                     _isGenerating.value = false
                 }
-            } catch (e: Exception) {
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                message.value = "Export failed. Check storage and retry."
                 // Ensure loading state is reset on any failure.
                 _isGenerating.value = false
             }
@@ -456,7 +361,8 @@ class ProjectViewModel @Inject constructor(
     }
 
     fun exportVideo(context: Context, audioUri: Uri? = null) {
-        viewModelScope.launch {
+        if (exportJob?.isActive == true) return
+        exportJob = viewModelScope.launch {
             _isGenerating.value = true
             try {
                 val projectVal = project.value
@@ -465,7 +371,8 @@ class ProjectViewModel @Inject constructor(
                 } else {
                     _isGenerating.value = false
                 }
-            } catch (e: Exception) {
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                message.value = "Export failed. Check storage and retry."
                 _isGenerating.value = false
             }
         }
@@ -482,11 +389,10 @@ class ProjectViewModel @Inject constructor(
             val currentPhotos = repository.getPhotosList(id)
 
             val safeName = project.name.replace(SAFE_FILENAME_REGEX, "_")
-            val timestamp = LocalDateTime.now().format(filenameTimestampFormatter)
 
             val isDateOverlayEnabled = project.isDateOverlayEnabled
             val dateFontSize = settingsRepository.dateFontSize.first()
-            val dateFormat = settingsRepository.dateFormat.first()
+            val dateFormat = (if (settingsRepository.showDayOfWeek.first()) "EEE " else "") + settingsRepository.dateFormat.first()
 
             val extension: String
             val mimeType: String
@@ -497,7 +403,8 @@ class ProjectViewModel @Inject constructor(
                 val scale = GIF_SAFE_SHORTEST_SIDE_PX / kotlin.math.min(fullDims.first, fullDims.second)
                 (fullDims.first * scale).toInt() to (fullDims.second * scale).toInt()
             } else {
-                fullDims
+                val scale = shortSide.value / 1080f
+                (fullDims.first * scale / 2).toInt() * 2 to (fullDims.second * scale / 2).toInt() * 2
             }
 
             if (project.exportAsGif) {
@@ -513,7 +420,7 @@ class ProjectViewModel @Inject constructor(
                         fps = project.fps,
                         targetWidth = targetWidth,
                         targetHeight = targetHeight,
-                        faceScale = project.faceScale
+                        faceScale = project.faceScale, progress = { progress.value = it }
                     )
                 }
             } else {
@@ -530,19 +437,23 @@ class ProjectViewModel @Inject constructor(
                         targetWidth = targetWidth,
                         targetHeight = targetHeight,
                         audioUri = audioUri,
-                        faceScale = project.faceScale
+                        faceScale = project.faceScale, progress = { progress.value = it }
                     )
                 }
             }
 
-            val outputFile = File(context.cacheDir, "facelapse_${safeName}_${timestamp}.$extension")
-            val success = generator(outputFile)
+            val outputFile = File(File(context.cacheDir, "exports").apply { mkdirs() }, "facelapse_${safeName.take(60)}_${UUID.randomUUID()}.$extension")
+            val success = try { generator(outputFile) } catch (e: Exception) { outputFile.delete(); throw e }
 
             if (success) {
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", outputFile)
                 _exportResult.value = ExportResult(outputFile, uri, mimeType)
+            } else {
+                outputFile.delete()
+                message.value = "Export failed. Review unavailable frames and available storage, then retry."
             }
         } finally {
+            progress.value = null
             _isGenerating.value = false
         }
     }
