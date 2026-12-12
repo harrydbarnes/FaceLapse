@@ -88,9 +88,25 @@ fun HomeScreen(
     val preferences = remember { context.getSharedPreferences("welcome", android.content.Context.MODE_PRIVATE) }
     var welcome by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(!preferences.getBoolean("seen", false)) }
     fun dismissWelcome() { preferences.edit().putBoolean("seen", true).apply(); welcome = false }
-    if (welcome) AlertDialog(onDismissRequest = ::dismissWelcome,
+    val activity = androidx.activity.compose.LocalActivity.current
+    var shared by remember(activity) { mutableStateOf(activity?.intent?.sharedImages().orEmpty()) }
+    fun consumeShare() {
+        shared = emptyList()
+        activity?.intent = android.content.Intent(android.content.Intent.ACTION_MAIN)
+    }
+    if (shared.isNotEmpty()) AlertDialog(onDismissRequest = ::consumeShare,
+        title = { Text("Start a timelapse?") },
+        text = { Text("Copy ${shared.size} shared pictures into a new private project on this device.") },
+        confirmButton = { Button({
+            val batch = shared
+            consumeShare()
+            dismissWelcome()
+            viewModel.createProject(defaultProjectNameFormatter.format(java.time.LocalDate.now())) { id -> onImport(id, batch) }
+        }) { Text("Import") } },
+        dismissButton = { androidx.compose.material3.TextButton(::consumeShare) { Text("Cancel") } })
+    else if (welcome) AlertDialog(onDismissRequest = ::dismissWelcome,
         title = { Text("Your photos, one timelapse") },
-        text = { Text("Choose photos of the same person. FaceLapse keeps a private copy on this device, lines up faces and lets you check each frame before sharing.") },
+        text = { Text("In Google Photos, select pictures of one person and share to FaceLapse, or choose photos here. FaceLapse keeps a private copy on this device, lines up faces and lets you check each frame before sharing.") },
         confirmButton = { Button(onClick = { dismissWelcome(); importPhotos() }) { Text("Choose photos") } },
         dismissButton = { androidx.compose.material3.TextButton(onClick = ::dismissWelcome) { Text("Skip") } })
     Scaffold(
@@ -309,4 +325,14 @@ private fun EmptyProjectState(modifier: Modifier = Modifier) {
             textAlign = TextAlign.Center
         )
     }
+}
+
+// Android mirrors shared streams into ClipData when dispatching SEND intents.
+private fun android.content.Intent.sharedImages(): List<android.net.Uri> {
+    if (action != android.content.Intent.ACTION_SEND && action != android.content.Intent.ACTION_SEND_MULTIPLE) return emptyList()
+    if (type?.startsWith("image/") != true) return emptyList()
+    val clip = clipData ?: return emptyList()
+    return (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+        .filter { it.scheme == "content" && !it.authority.isNullOrBlank() && it.authority != "com.facelapse.app.provider" }
+        .distinct()
 }

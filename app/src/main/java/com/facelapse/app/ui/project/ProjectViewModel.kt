@@ -1,5 +1,9 @@
 package com.facelapse.app.ui.project
 
+import com.facelapse.app.domain.Interval
+import com.facelapse.app.domain.analyse
+import com.facelapse.app.domain.growthCut
+import kotlinx.coroutines.ensureActive
 import android.content.Context
 import android.content.Intent
 import android.graphics.PointF
@@ -135,6 +139,56 @@ class ProjectViewModel @Inject constructor(
         exportJob?.cancel()
     }
 
+    val cut = savedStateHandle.getStateFlow("growthFrames", arrayListOf<String>())
+
+    fun omit(id: String) {
+        if (cut.value.size <= 2) {
+            message.value = "Keep at least two portraits."
+            return
+        }
+        savedStateHandle["growthFrames"] = ArrayList(cut.value.filterNot { it == id })
+    }
+
+    fun resetCut() { savedStateHandle["growthFrames"] = arrayListOf<String>() }
+
+    fun sequence(all: List<Photo>, ids: List<String>): List<Photo> {
+        if (ids.isEmpty()) return all
+        val byId = all.associateBy { it.id }
+        return ids.mapNotNull { byId[it] }
+    }
+
+    fun curate(interval: Interval, reference: String?) {
+        val pid = projectId ?: return
+        if (_isProcessing.value || _isGenerating.value) return
+        importJob = viewModelScope.launch {
+            _isProcessing.value = true
+            try {
+                val ids = withContext(Dispatchers.Default) {
+                    val photos = repository.getPhotosList(pid).filter { it.isProcessed }
+                    val candidates = photos.mapIndexedNotNull { index, photo ->
+                        ensureActive()
+                        progress.value = "Comparing portraits · ${index + 1} of ${photos.size}"
+                        imageLoader.analyse(photo)
+                    }
+                    growthCut(candidates, interval, reference)
+                }
+                if (ids.size < 2) {
+                    message.value = "Need faces in at least two different periods. Try Day or review faces."
+                } else {
+                    savedStateHandle["growthFrames"] = ArrayList(ids)
+                    clearSelection()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                message.value = "Could not compare these photos. Check access and try again."
+            } finally {
+                progress.value = null
+                _isProcessing.value = false
+            }
+        }
+    }
+
     fun addPhotos(uris: List<Uri>) {
         val pid = projectId ?: return
         if (importJob?.isActive == true) return
@@ -145,7 +199,8 @@ class ProjectViewModel @Inject constructor(
                 withContext(Dispatchers.IO) {
                     val dir = repository.sourceDirectory(pid)
                     dir.mkdirs()
-                    for ((index, uri) in uris.withIndex()) {
+                    for ((index, uri) in uris.distinct().withIndex()) {
+                        ensureActive()
                         progress.value = "Importing ${index + 1} of ${uris.size}"
                         val id = UUID.randomUUID().toString()
                         val file = File(dir, id)
@@ -169,6 +224,7 @@ class ProjectViewModel @Inject constructor(
                 message.value = "Imported $imported of ${uris.size} photos." +
                     if (imported < uris.size) " Check the source and available storage, then retry missing photos." else ""
                 if (imported > 0) {
+                    resetCut()
                     progress.value = "Aligning faces"
                     processFacesInternal()
                 }
@@ -228,7 +284,9 @@ class ProjectViewModel @Inject constructor(
         var aligned = 0
         var previousFaceCenter: PointF? = null
 
-        for (photo in photos) {
+        for ((index, photo) in photos.withIndex()) {
+            // Only the immediate predecessor of a new frame can seed its selection.
+            if (photo.isProcessed && photos.getOrNull(index + 1)?.isProcessed != false) continue
             progress.value = "Aligning photo ${++aligned} of ${photos.size}"
             val result = faceDetectorHelper.detectFaces(Uri.parse(photo.originalUri))
             val faces = result.faces
@@ -386,7 +444,8 @@ class ProjectViewModel @Inject constructor(
                 _isGenerating.value = false
                 return
             }
-            val currentPhotos = repository.getPhotosList(id)
+            val currentPhotos = sequence(repository.getPhotosList(id), cut.value)
+            if (currentPhotos.isEmpty()) return
 
             val safeName = project.name.replace(SAFE_FILENAME_REGEX, "_")
 
