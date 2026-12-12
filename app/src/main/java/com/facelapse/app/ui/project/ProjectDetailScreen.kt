@@ -118,11 +118,17 @@ fun ProjectDetailScreen(
         if (uris.isNotEmpty()) viewModel.addPhotos(uris)
     }
 
-    var audioUri by remember { mutableStateOf<Uri?>(null) }
+    val pace by viewModel.pace.collectAsStateWithLifecycle()
+    val piano by viewModel.piano.collectAsStateWithLifecycle()
+    val holds = remember(photos.size, project?.fps, pace, project?.exportAsGif) {
+        pace.holds(photos.size, project?.fps ?: 10f, project?.exportAsGif == true)
+    }
+    var audioUri by remember(viewModel) { mutableStateOf<Uri?>(null) }
     val audioPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri != null) {
+            viewModel.setMusic(pace, null)
             audioUri = uri
         }
     }
@@ -205,15 +211,15 @@ fun ProjectDetailScreen(
                                 )
                             }
                         }
-                        ActionTooltip(tooltip = "Add Background Audio") {
+                        ActionTooltip(tooltip = "Pace and music") {
                             IconButton(
                                 onClick = { showAudioPickerDialog = true },
                                 enabled = !isGenerating && !isProcessing && photos.isNotEmpty()
                             ) {
                                 Icon(
-                                    imageVector = if (audioUri != null) Icons.Default.CheckCircle else Icons.AutoMirrored.Filled.VolumeUp,
-                                    contentDescription = "Add Background Audio",
-                                    tint = if (audioUri != null) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                                    imageVector = if (audioUri != null || piano != null) Icons.Default.CheckCircle else Icons.AutoMirrored.Filled.VolumeUp,
+                                    contentDescription = "Pace and music",
+                                    tint = if (audioUri != null || piano != null) MaterialTheme.colorScheme.primary else LocalContentColor.current
                                 )
                             }
                         }
@@ -254,7 +260,7 @@ fun ProjectDetailScreen(
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        val seconds = photos.size / (project?.fps ?: 1f)
+                        val seconds = holds.sum() / 1000f
                         Text("${photos.size} of ${all.size} · ${"%.1f".format(seconds)} s",
                             Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
                         if (cut.isNotEmpty()) TextButton({ viewModel.resetCut() }) { Text("Clear edit") }
@@ -324,7 +330,7 @@ fun ProjectDetailScreen(
         }
         LaunchedEffect(playing, photo, readyId) {
             if (playing && readyId == photo.id) {
-                kotlinx.coroutines.delay((1000f / current.fps).toLong())
+                kotlinx.coroutines.delay(holds[index.coerceIn(0, holds.lastIndex)])
                 index = (index + 1) % photos.size
             }
         }
@@ -348,6 +354,9 @@ fun ProjectDetailScreen(
                         TextButton(onClick = { playing = false; index-- }, enabled = index > 0) { Text("Back") }
                         TextButton(onClick = { playing = !playing }) { Text(if (playing) "Pause" else "Play") }
                         TextButton(onClick = { playing = false; index++ }, enabled = index < photos.lastIndex) { Text("Next") }
+                    }
+                    TextButton(onClick = { reviewing = false; showAudioPickerDialog = true }) {
+                        Text("${pace.title} · ${piano?.title ?: "Pace and music"}")
                     }
                     TextButton(onClick = { reviewing = false; selectedPhotoForEditing = photo }) { Text("Correct face") }
                     val quality by viewModel.shortSide.collectAsStateWithLifecycle()
@@ -395,10 +404,17 @@ fun ProjectDetailScreen(
     }
 
     if (showAudioPickerDialog) {
-        AudioPickerDialog(
+        SoundtrackDialog(
+            count = photos.size, fps = project?.fps ?: 10f, gif = project?.exportAsGif == true,
+            pace = pace, piano = piano, hasAudio = audioUri != null,
+            onChange = { timing, piece ->
+                if (piece != null) audioUri = null
+                viewModel.setMusic(timing, piece)
+            },
             onDismiss = { showAudioPickerDialog = false },
             onSelectBuiltIn = { name ->
                 showAudioPickerDialog = false
+                viewModel.setMusic(pace, null)
                 if (name == "none") {
                     audioUri = null
                 } else {
@@ -474,7 +490,7 @@ fun ProjectSettingsDialog(
             Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 // Animation Speed
                 Column {
-                    Text("Animation Speed: ${decimalFormat.format(fps)} FPS")
+                    Text("Peak speed: ${decimalFormat.format(fps)} FPS")
                     Slider(
                         value = fps,
                         onValueChange = { fps = it },
@@ -626,43 +642,6 @@ fun RenameProjectDialog(
         },
         dismissButton = {
             Button(onClick = onDismiss) { Text("Cancel") }
-        }
-    )
-}
-
-@Composable
-fun AudioPickerDialog(
-    onDismiss: () -> Unit,
-    onSelectBuiltIn: (String) -> Unit,
-    onSelectCustom: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Select Background Audio") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { onSelectBuiltIn("ambient") }) {
-                    Text("Ambient")
-                }
-                TextButton(onClick = { onSelectBuiltIn("energetic") }) {
-                    Text("Energetic")
-                }
-                TextButton(onClick = { onSelectBuiltIn("calm") }) {
-                    Text("Calm")
-                }
-                HorizontalDivider()
-                TextButton(onClick = onSelectCustom) {
-                    Text("Custom File...")
-                }
-                TextButton(onClick = { onSelectBuiltIn("none") }) {
-                    Text("None (Remove Audio)", color = MaterialTheme.colorScheme.error)
-                }
-            }
-        },
-        confirmButton = {
-            Button(onClick = onDismiss) {
-                Text("Cancel")
-            }
         }
     )
 }
