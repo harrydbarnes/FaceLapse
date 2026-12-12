@@ -2,6 +2,7 @@ package com.facelapse.app.ui.project
 
 import com.facelapse.app.domain.Interval
 import com.facelapse.app.domain.analyse
+import com.facelapse.app.domain.autoInterval
 import com.facelapse.app.domain.growthCut
 import kotlinx.coroutines.ensureActive
 import android.content.Context
@@ -67,7 +68,10 @@ class ProjectViewModel @Inject constructor(
         get() = _projectId.value
 
     fun setProjectId(id: String) {
-        _projectId.value = id
+        if (_projectId.value != id) {
+            activeCut.value = edits.getString(id, null)?.split(',').orEmpty()
+            _projectId.value = id
+        }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -139,17 +143,25 @@ class ProjectViewModel @Inject constructor(
         exportJob?.cancel()
     }
 
-    val cut = savedStateHandle.getStateFlow("growthFrames", arrayListOf<String>())
+    private val edits = appContext.getSharedPreferences("growth", Context.MODE_PRIVATE)
+    private val activeCut = MutableStateFlow<List<String>>(emptyList())
+    val cut = activeCut.asStateFlow()
+
+    private fun saveCut(ids: List<String>) {
+        val pid = projectId ?: return
+        edits.edit().putString(pid, ids.takeIf { it.isNotEmpty() }?.joinToString(",")).apply()
+        activeCut.value = ids
+    }
 
     fun omit(id: String) {
         if (cut.value.size <= 2) {
             message.value = "Keep at least two portraits."
             return
         }
-        savedStateHandle["growthFrames"] = ArrayList(cut.value.filterNot { it == id })
+        saveCut(cut.value.filterNot { it == id })
     }
 
-    fun resetCut() { savedStateHandle["growthFrames"] = arrayListOf<String>() }
+    fun resetCut() { saveCut(emptyList()) }
 
     fun sequence(all: List<Photo>, ids: List<String>): List<Photo> {
         if (ids.isEmpty()) return all
@@ -158,34 +170,37 @@ class ProjectViewModel @Inject constructor(
     }
 
     fun curate(interval: Interval, reference: String?) {
-        val pid = projectId ?: return
         if (_isProcessing.value || _isGenerating.value) return
-        importJob = viewModelScope.launch {
-            _isProcessing.value = true
-            try {
-                val ids = withContext(Dispatchers.Default) {
-                    val photos = repository.getPhotosList(pid).filter { it.isProcessed }
-                    val candidates = photos.mapIndexedNotNull { index, photo ->
-                        ensureActive()
-                        progress.value = "Comparing portraits · ${index + 1} of ${photos.size}"
-                        imageLoader.analyse(photo)
-                    }
-                    growthCut(candidates, interval, reference)
+        importJob = viewModelScope.launch { buildEdit(interval, reference) }
+    }
+
+    private suspend fun buildEdit(interval: Interval?, reference: String?) {
+        val pid = projectId ?: return
+        _isProcessing.value = true
+        try {
+            val ids = withContext(Dispatchers.Default) {
+                val photos = repository.getPhotosList(pid).filter { it.isProcessed && it.needsChoice != true }
+                val candidates = photos.mapIndexedNotNull { index, photo ->
+                    ensureActive()
+                    progress.value = "Comparing portraits · ${index + 1} of ${photos.size}"
+                    imageLoader.analyse(photo)
                 }
-                if (ids.size < 2) {
-                    message.value = "Need faces in at least two different periods. Try Day or review faces."
-                } else {
-                    savedStateHandle["growthFrames"] = ArrayList(ids)
-                    clearSelection()
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                message.value = "Could not compare these photos. Check access and try again."
-            } finally {
-                progress.value = null
-                _isProcessing.value = false
+                growthCut(candidates, interval ?: autoInterval(photos), reference)
             }
+            if (ids.size < 2) {
+                if (interval != null) message.value = "Need faces in two different periods. Try Day or review faces."
+            } else {
+                saveCut(ids)
+                clearSelection()
+                if (interval == null) message.value = "Your growth edit is ready. Preview ${ids.size} portraits or show all."
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            message.value = "Could not compare these photos. Check access and try again."
+        } finally {
+            progress.value = null
+            _isProcessing.value = false
         }
     }
 
@@ -224,9 +239,13 @@ class ProjectViewModel @Inject constructor(
                 message.value = "Imported $imported of ${uris.size} photos." +
                     if (imported < uris.size) " Check the source and available storage, then retry missing photos." else ""
                 if (imported > 0) {
-                    resetCut()
                     progress.value = "Aligning faces"
                     processFacesInternal()
+                    if (cut.value.isNotEmpty()) {
+                        message.value = "New photos added. Your saved edit is unchanged. Use Growth edit to include them."
+                    } else if (imported >= 12 && imported == uris.size && repository.getPhotosList(pid).size == imported) {
+                        buildEdit(null, null)
+                    }
                 }
             } finally {
                 _isProcessing.value = false
@@ -247,6 +266,8 @@ class ProjectViewModel @Inject constructor(
         viewModelScope.launch {
             val updatedPhoto = photo.copy(
                 isProcessed = true,
+                eyeX = face.eyes?.x, eyeY = face.eyes?.y,
+                eyeSpan = face.eyes?.span, eyeTilt = face.eyes?.tilt, needsChoice = false,
                 faceX = face.boundingBox.left.toFloat(),
                 faceY = face.boundingBox.top.toFloat(),
                 faceWidth = face.boundingBox.width().toFloat(),
@@ -286,7 +307,7 @@ class ProjectViewModel @Inject constructor(
 
         for ((index, photo) in photos.withIndex()) {
             // Only the immediate predecessor of a new frame can seed its selection.
-            if (photo.isProcessed && photos.getOrNull(index + 1)?.isProcessed != false) continue
+            if (photo.isProcessed && photo.needsChoice != null && photos.getOrNull(index + 1)?.isProcessed != false) continue
             progress.value = "Aligning photo ${++aligned} of ${photos.size}"
             val result = faceDetectorHelper.detectFaces(Uri.parse(photo.originalUri))
             val faces = result.faces
@@ -298,6 +319,11 @@ class ProjectViewModel @Inject constructor(
                 continue
             }
             if (photo.isProcessed) {
+                if (photo.needsChoice == null) {
+                    val match = findMatchingFace(faces, photo)
+                    repository.updatePhoto(photo.copy(eyeX = match?.eyes?.x, eyeY = match?.eyes?.y,
+                        eyeSpan = match?.eyes?.span, eyeTilt = match?.eyes?.tilt, needsChoice = faces.size > 1))
+                }
                 val fx = photo.faceX
                 val fy = photo.faceY
                 val fw = photo.faceWidth
@@ -329,6 +355,9 @@ class ProjectViewModel @Inject constructor(
                 if (bestFace != null) {
                     val updatedPhoto = photo.copy(
                         isProcessed = true,
+                        eyeX = bestFace.eyes?.x, eyeY = bestFace.eyes?.y,
+                        eyeSpan = bestFace.eyes?.span, eyeTilt = bestFace.eyes?.tilt,
+                        needsChoice = faces.size > 1,
                         faceX = bestFace.boundingBox.left.toFloat(),
                         faceY = bestFace.boundingBox.top.toFloat(),
                         faceWidth = bestFace.boundingBox.width().toFloat(),
@@ -496,6 +525,7 @@ class ProjectViewModel @Inject constructor(
                         targetWidth = targetWidth,
                         targetHeight = targetHeight,
                         audioUri = audioUri,
+                        smooth = cut.value.isNotEmpty(),
                         faceScale = project.faceScale, progress = { progress.value = it }
                     )
                 }

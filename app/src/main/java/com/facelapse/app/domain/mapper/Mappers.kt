@@ -62,7 +62,12 @@ fun PhotoEntity.toDomain(): Photo {
         faceY = faceY,
         faceWidth = faceWidth,
         faceHeight = faceHeight,
-        rotation = rotation
+        rotation = rotation,
+        eyeX = eyeX,
+        eyeY = eyeY,
+        eyeSpan = eyeSpan,
+        eyeTilt = eyeTilt,
+        needsChoice = needsChoice
     )
 }
 
@@ -78,6 +83,11 @@ fun Photo.toEntity(): PhotoEntity {
         faceY = faceY,
         faceWidth = faceWidth,
         faceHeight = faceHeight,
-        rotation = rotation
+        rotation = rotation,
+        eyeX = eyeX,
+        eyeY = eyeY,
+        eyeSpan = eyeSpan,
+        eyeTilt = eyeTilt,
+        needsChoice = needsChoice
     )
 }

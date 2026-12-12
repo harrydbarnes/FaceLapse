@@ -18,15 +18,15 @@ import java.time.format.DateTimeFormatter
 
 @Composable
 fun GrowthDialog(all: List<Photo>, close: () -> Unit, applyCut: (Interval, String?) -> Unit) {
-    val portraits = remember(all) { all.filter { it.isProcessed }.sortedBy { it.timestamp } }
-    var interval by remember { mutableStateOf(Interval.WEEK) }
+    val portraits = remember(all) { all.filter { it.isProcessed && it.needsChoice != true }.sortedBy { it.timestamp } }
+    var interval by remember { mutableStateOf(com.facelapse.app.domain.autoInterval(portraits)) }
     var reference by remember { mutableStateOf<String?>(null) }
     val date = remember { DateTimeFormatter.ofPattern("d MMM yy") }
     AlertDialog(onDismissRequest = close, title = { Text("Watch them grow") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("${portraits.size} aligned portraits · ${all.size - portraits.size} skipped")
-                Text("Pick one portrait per period, favouring detail and centred faces. Check group shots before exporting.")
+                Text("Pick one portrait per period, favouring detail and centred faces. Confirm faces in group shots to include them.")
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Interval.values().forEach { option ->
                         FilterChip(interval == option, { interval = option }, { Text(option.label) })
@@ -47,7 +47,7 @@ fun GrowthDialog(all: List<Photo>, close: () -> Unit, applyCut: (Interval, Strin
                         }
                     }
                 }
-                Text("This edit lasts for this session. All photos stay in your project.", style = MaterialTheme.typography.bodySmall)
+                Text("Your edit is saved automatically. Creating a new edit replaces the previous selection. All originals stay in the project.", style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = { Button({ applyCut(interval, reference) }, enabled = portraits.size >= 2) { Text("Create edit") } },

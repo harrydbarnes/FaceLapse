@@ -247,11 +247,17 @@ fun ProjectDetailScreen(
             if (all.isNotEmpty()) Surface(tonalElevation = 3.dp) {
                 Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp)) {
                     val ready = !isGenerating && !isProcessing
+                    val groups = remember(all) { all.filter { it.needsChoice == true } }
+                    if (groups.isNotEmpty()) {
+                        TextButton({ selectedPhotoForEditing = groups.first() }, enabled = ready) {
+                            Text("Choose faces · ${groups.size} group photos")
+                        }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val seconds = photos.size / (project?.fps ?: 1f)
                         Text("${photos.size} of ${all.size} · ${"%.1f".format(seconds)} s",
                             Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-                        if (cut.isNotEmpty()) TextButton({ viewModel.resetCut() }) { Text("Show all") }
+                        if (cut.isNotEmpty()) TextButton({ viewModel.resetCut() }) { Text("Clear edit") }
                         TextButton({ growth = true }, enabled = ready) { Text("Growth edit") }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -326,7 +332,14 @@ fun ProjectDetailScreen(
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     if (readyId == photo.id && frame == null) Text("Photo unavailable")
-                    frame?.let { Image(it.asImageBitmap(), "Aligned frame", modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp)) }
+                    androidx.compose.animation.Crossfade(
+                        targetState = frame,
+                        animationSpec = androidx.compose.animation.core.tween(
+                            if (playing && cut.isNotEmpty() && !current.exportAsGif && current.fps <= 10f) 66 else 0),
+                        label = "Portrait transition"
+                    ) { bitmap ->
+                        bitmap?.let { Image(it.asImageBitmap(), "Aligned frame", modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp)) }
+                    }
                     Text(photo.timestamp.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy")))
                     if (photos.size > 1) Slider(value = index.coerceIn(0, photos.lastIndex).toFloat(),
                         onValueChange = { playing = false; index = it.toInt() }, valueRange = 0f..photos.lastIndex.toFloat())
@@ -904,7 +917,7 @@ fun FaceSelectionDialog(
                                     containerColor = MaterialTheme.colorScheme.secondary
                                 )
                             ) {
-                                Text("Update This Photo")
+                                Text("Confirm face")
                             }
                         }
                     }

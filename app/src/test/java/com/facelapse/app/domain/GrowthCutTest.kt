@@ -23,4 +23,13 @@ class GrowthCutTest {
         assertEquals(listOf("other", "bright"), growthCut(input, Interval.DAY, null))
         assertEquals(listOf("guide", "similar"), growthCut(input, Interval.DAY, "guide"))
     }
+
+    @Test fun automaticEditLeavesUnconfirmedGroupsOut() {
+        val solo = shot("solo", "2026-01-01")
+        val group = solo.copy(photo = solo.photo.copy(id = "group", needsChoice = true), quality = 10.0)
+        assertEquals(listOf("solo"), growthCut(listOf(group, solo), Interval.DAY, null))
+        val photos = (0L..30L).map { solo.photo.copy(timestamp = solo.photo.timestamp.plusWeeks(it)) }
+        assertEquals(Interval.WEEK, autoInterval(photos))
+        assertEquals(Interval.DAY, autoInterval(photos.take(3)))
+    }
 }

@@ -17,7 +17,7 @@ fun growthCut(frames: List<Candidate>, interval: Interval, reference: String?): 
         val distance = frame.edges.zip(guide.edges) { a, b -> abs(a - b) }.average()
         return frame.quality - distance / 45.0
     }
-    return frames.filter { it.photo.isProcessed }
+    return frames.filter { it.photo.isProcessed && it.photo.needsChoice != true }
         .sortedBy { it.photo.timestamp }
         .groupBy {
             val day = it.photo.timestamp.toLocalDate()
@@ -27,4 +27,15 @@ fun growthCut(frames: List<Candidate>, interval: Interval, reference: String?): 
                 Interval.MONTH -> day.withDayOfMonth(1)
             }
         }.values.map { group -> group.maxBy { score(it) }.photo.id }
+}
+
+fun autoInterval(photos: List<Photo>): Interval {
+    val days = photos.map { it.timestamp.toLocalDate() }.distinct()
+    if (days.isEmpty()) return Interval.DAY
+    val span = days.max().toEpochDay() - days.min().toEpochDay()
+    return when {
+        span >= 365 * 4 && days.size > 180 -> Interval.MONTH
+        span >= 84 && days.size >= 24 -> Interval.WEEK
+        else -> Interval.DAY
+    }
 }

@@ -13,5 +13,10 @@ data class Photo(
     val faceY: Float?,
     val faceWidth: Float?,
     val faceHeight: Float?,
-    val rotation: Int
+    val rotation: Int,
+    val eyeX: Float? = null,
+    val eyeY: Float? = null,
+    val eyeSpan: Float? = null,
+    val eyeTilt: Float? = null,
+    val needsChoice: Boolean? = null
 )

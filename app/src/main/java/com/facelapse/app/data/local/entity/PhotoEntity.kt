@@ -31,5 +31,10 @@ data class PhotoEntity(
     val faceY: Float? = null,
     val faceWidth: Float? = null,
     val faceHeight: Float? = null,
-    val rotation: Int = 0
+    val rotation: Int = 0,
+    val eyeX: Float? = null,
+    val eyeY: Float? = null,
+    val eyeSpan: Float? = null,
+    val eyeTilt: Float? = null,
+    val needsChoice: Boolean? = null
 )

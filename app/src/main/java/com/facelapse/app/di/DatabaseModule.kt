@@ -78,12 +78,21 @@ object DatabaseModule {
             }
         }
 
+        val migration56 = object : androidx.room.migration.Migration(5, 6) {
+            override fun migrate(database: androidx.sqlite.db.SupportSQLiteDatabase) {
+                for (field in listOf("eyeX", "eyeY", "eyeSpan", "eyeTilt")) {
+                    database.execSQL("ALTER TABLE photos ADD COLUMN $field REAL")
+                }
+                database.execSQL("ALTER TABLE photos ADD COLUMN needsChoice INTEGER")
+            }
+        }
+
         return Room.databaseBuilder(
             context,
             FaceLapseDatabase::class.java,
             "facelapse.db"
         )
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, migration56)
         .build()
     }
 
