@@ -48,3 +48,11 @@ For a local signed build, set `SIGNING_STORE` (absolute keystore path), `SIGNING
 ```
 
 [Verification record](VERIFICATION.md)
+
+## Growth edit
+
+Select images in Google Photos and share them to FaceLapse to start a project, or use the Android picker to add photos to an existing project. Check the selected face in group photos first. **Growth edit** chooses one aligned portrait per populated day, Monday-based week or calendar month in capture order. Choose an optional favourite to keep it and favour similar colours around the edges of other photos. This is a visual approximation. It cannot identify people or places. Missing dates can put photos in the wrong period.
+
+Use **Skip** to omit a chosen frame, **Preview** to scrub and **Clear edit** to restore the full timeline. The selected sequence is saved on this device. Adding photos preserves the selection. Rebuild it with Growth edit to include new pictures and confirmed group portraits. Clear edit removes the saved selection and leaves every source photo intact.
+
+New projects with a complete first batch of 12 or more photos automatically try a daily, weekly or monthly edit based on the spread of dates. At least two populated periods are needed. Group shots with multiple detected faces wait for confirmation. Use Choose faces or open a specific picture, then rebuild. On older projects run Align faces once to collect eye positions and flag groups. Eye alignment levels modest head tilts and keeps the crop within the picture. Missing or implausible eye landmarks use the original crop. Growth MP4s at up to 10 fps include a brief blended frame per change. This requires additional temporary storage. For a first pass try weekly at 5 fps in portrait MP4.

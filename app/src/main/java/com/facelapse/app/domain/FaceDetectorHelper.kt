@@ -5,7 +5,7 @@ import android.net.Uri
 import android.graphics.Bitmap
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.face.Face
+import com.google.mlkit.vision.face.FaceLandmark
 import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -23,7 +23,7 @@ class FaceDetectorHelper @Inject constructor(
     private val detector = FaceDetection.getClient(
         FaceDetectorOptions.Builder()
             .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
-            .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_NONE)
+            .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
             .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_NONE)
             .build()
     )
@@ -51,7 +51,11 @@ class FaceDetectorHelper @Inject constructor(
                 val faces = Tasks.await(task) // Return list of faces
                 FaceDetectionResult(faces.map {
                     val b = it.boundingBox
-                    DetectedFace(android.graphics.Rect(b.left * sample, b.top * sample, b.right * sample, b.bottom * sample))
+                    val a = it.getLandmark(FaceLandmark.LEFT_EYE)?.position
+                    val d = it.getLandmark(FaceLandmark.RIGHT_EYE)?.position
+                    val eyes = if (a == null || d == null) null else eyesFromPoints(
+                        a.x * sample, a.y * sample, d.x * sample, d.y * sample, b.width().toFloat() * sample)
+                    DetectedFace(android.graphics.Rect(b.left * sample, b.top * sample, b.right * sample, b.bottom * sample), eyes)
                 }, width * sample, height * sample)
             } catch (e: Exception) {
                 android.util.Log.e("FaceDetectorHelper", "Error detecting faces", e)

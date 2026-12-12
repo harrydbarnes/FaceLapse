@@ -48,8 +48,21 @@ class VideoGenerator @Inject constructor(
             Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { frame ->
                 val canvas = Canvas(frame)
                 canvas.drawColor(Color.BLACK)
-                canvas.drawBitmap(source, null, RectF(left, top, left + source.width * scale, top + source.height * scale),
-                    Paint(Paint.FILTER_BITMAP_FLAG))
+                val filter = Paint(Paint.FILTER_BITMAP_FLAG)
+                if (faceWidth != null && photo.eyeX != null && photo.eyeY != null &&
+                    photo.eyeSpan != null && photo.eyeSpan > 0 && photo.eyeTilt != null) {
+                    val eyes = Eyes(photo.eyeX / sample, photo.eyeY / sample, photo.eyeSpan / sample, photo.eyeTilt)
+                    val crop = placement(eyes, source.width, source.height, width, height, faceScale)
+                    canvas.save()
+                    canvas.translate(width / 2f, height / 2f)
+                    canvas.rotate(crop.degrees)
+                    canvas.scale(crop.scale, crop.scale)
+                    canvas.translate(-crop.x, -crop.y)
+                    canvas.drawBitmap(source, null, RectF(0f, 0f, source.width.toFloat(), source.height.toFloat()), filter)
+                    canvas.restore()
+                } else {
+                    canvas.drawBitmap(source, null, RectF(left, top, left + source.width * scale, top + source.height * scale), filter)
+                }
                 if (date) {
                     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         color = Color.WHITE
@@ -89,28 +102,45 @@ class VideoGenerator @Inject constructor(
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     suspend fun generateVideo(photos: List<Photo>, outputFile: File, isDateOverlayEnabled: Boolean,
         dateFontSize: Int, dateFormat: String, fps: Float, targetWidth: Int, targetHeight: Int,
-        audioUri: Uri?, faceScale: Float, progress: (String) -> Unit): Boolean = withContext(Dispatchers.IO) {
+        audioUri: Uri?, faceScale: Float, smooth: Boolean = false, progress: (String) -> Unit): Boolean = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "frames-${UUID.randomUUID()}")
         check(dir.mkdir())
         try {
             val durationMs = (1000.0 / fps).toLong()
-            val frames = photos.mapIndexed { index, photo ->
+            val frames = mutableListOf<EditedMediaItem>()
+            fun append(bitmap: Bitmap, name: String, ms: Long) {
+                val file = File(dir, name)
+                file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 94, it)) }
+                val media = MediaItem.Builder().setUri(Uri.fromFile(file))
+                    .setMimeType(MimeTypes.IMAGE_JPEG).setImageDurationMs(ms).build()
+                frames.add(EditedMediaItem.Builder(media).setDurationUs(ms * 1000).setFrameRate(30).build())
+            }
+            for ((index, photo) in photos.withIndex()) {
                 currentCoroutineContext().ensureActive()
                 progress("Rendering frame ${index + 1} of ${photos.size}")
                 val frame = renderFrame(photo, targetWidth, targetHeight, faceScale, isDateOverlayEnabled, dateFontSize, dateFormat)
                     ?: error("Photo ${index + 1} is unavailable")
-                val file = File(dir, "$index.jpg")
                 try {
-                    file.outputStream().use { check(frame.compress(Bitmap.CompressFormat.JPEG, 94, it)) }
+                    // Borrow one 30 fps frame from each incoming portrait, preserving total duration.
+                    val blend = smooth && index > 0 && durationMs >= 100
+                    if (blend) {
+                        val previous = android.graphics.BitmapFactory.decodeFile(
+                            File(dir, "${index - 1}.jpg").path,
+                            android.graphics.BitmapFactory.Options().apply { inMutable = true })
+                            ?: error("Cannot read transition frame")
+                        try {
+                            Canvas(previous).drawBitmap(frame, 0f, 0f, Paint().apply { alpha = 128 })
+                            append(previous, "blend-$index.jpg", 33L)
+                        } finally { previous.recycle() }
+                    }
+                    append(frame, "$index.jpg", if (blend) durationMs - 33L else durationMs)
                 } finally { frame.recycle() }
-                EditedMediaItem.Builder(MediaItem.Builder().setUri(Uri.fromFile(file)).setMimeType(MimeTypes.IMAGE_JPEG).setImageDurationMs(durationMs).build())
-                    .setDurationUs(durationMs * 1000).setFrameRate(30).build()
             }
             if (frames.isEmpty()) return@withContext false
             val sequences = mutableListOf(EditedMediaItemSequence.withVideoFrom(frames))
             audioUri?.let {
                 val audio = MediaItem.Builder().setUri(it).setClippingConfiguration(
-                    MediaItem.ClippingConfiguration.Builder().setEndPositionMs(durationMs * frames.size).build()).build()
+                    MediaItem.ClippingConfiguration.Builder().setEndPositionMs(durationMs * photos.size).build()).build()
                 sequences.add(EditedMediaItemSequence.withAudioFrom(listOf(EditedMediaItem.Builder(audio).setRemoveVideo(true).build())))
             }
             progress("Encoding MP4")

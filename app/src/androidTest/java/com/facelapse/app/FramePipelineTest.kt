@@ -39,17 +39,20 @@ class FramePipelineTest {
             val detector = FaceDetectorHelper(context, loader)
             val faces = files.map { detector.detectFaces(Uri.fromFile(it)) }
             assertEquals(1, faces[0].faces.size)
+            assertNotNull(faces[0].faces.single().eyes)
             assertEquals(2, faces[1].faces.size)
             assertTrue(faces[2].faces.isEmpty())
             assertTrue(faces[2].height > faces[2].width)
             val photos = files.mapIndexed { i, file ->
-                val box = faces[i].faces.maxByOrNull { it.boundingBox.left }?.boundingBox
+                val detected = faces[i].faces.maxByOrNull { it.boundingBox.left }
+                val box = detected?.boundingBox
+                val eyes = detected?.eyes
                 Photo("p$i", "test", Uri.fromFile(file).toString(), LocalDateTime.of(2025, 1, 1, 12, 0).plusDays(i.toLong()),
-                    i, box != null, box?.left?.toFloat(), box?.top?.toFloat(), box?.width()?.toFloat(), box?.height()?.toFloat(), 0)
+                    i, box != null, box?.left?.toFloat(), box?.top?.toFloat(), box?.width()?.toFloat(), box?.height()?.toFloat(), 0, eyes?.x, eyes?.y, eyes?.span, eyes?.tilt)
             }
             val video = File(dir, "result.mp4")
             val generator = VideoGenerator(context, loader)
-            assertTrue(generator.generateVideo(photos, video, true, 40, "EEE dd.MM.yyyy", 2f, 320, 320, null, .4f) {})
+            assertTrue(generator.generateVideo(photos, video, true, 40, "EEE dd.MM.yyyy", 2f, 320, 320, null, .4f, smooth = true) {})
             val reader = MediaMetadataRetriever()
             try {
                 reader.setDataSource(video.path)

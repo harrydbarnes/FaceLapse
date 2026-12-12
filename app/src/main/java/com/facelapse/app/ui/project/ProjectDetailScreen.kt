@@ -89,7 +89,14 @@ fun ProjectDetailScreen(
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     val project by viewModel.project.collectAsStateWithLifecycle(initialValue = null)
-    val photos by viewModel.photos.collectAsStateWithLifecycle(initialValue = emptyList())
+    val all by viewModel.photos.collectAsStateWithLifecycle(initialValue = emptyList())
+    val cut by viewModel.cut.collectAsStateWithLifecycle()
+    val photos = remember(all, cut) { viewModel.sequence(all, cut) }
+    var growth by remember { mutableStateOf(false) }
+    if (growth) GrowthDialog(all, { growth = false }) { period, guide ->
+        growth = false
+        viewModel.curate(period, guide)
+    }
     val isProcessing by viewModel.isProcessing.collectAsStateWithLifecycle()
     val isGenerating by viewModel.isGenerating.collectAsStateWithLifecycle()
     val selectedPhotoIds by viewModel.selectedPhotoIds.collectAsStateWithLifecycle()
@@ -237,26 +244,39 @@ fun ProjectDetailScreen(
             }
         },
         bottomBar = {
-            if (photos.isNotEmpty()) androidx.compose.material3.BottomAppBar {
-                Button(onClick = { reviewing = true }, enabled = !isProcessing && !isGenerating) { Text("Preview") }
-                TextButton(onClick = { showSettingsDialog = true }, enabled = !isProcessing && !isGenerating) { Text("Export options") }
-            }
-        },
-        floatingActionButton = {
-                FloatingActionButton(
-                    onClick = {
-                        photoPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
+            if (all.isNotEmpty()) Surface(tonalElevation = 3.dp) {
+                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp)) {
+                    val ready = !isGenerating && !isProcessing
+                    val groups = remember(all) { all.filter { it.needsChoice == true } }
+                    if (groups.isNotEmpty()) {
+                        TextButton({ selectedPhotoForEditing = groups.first() }, enabled = ready) {
+                            Text("Choose faces · ${groups.size} group photos")
+                        }
                     }
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = stringResource(R.string.action_add_photos))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val seconds = photos.size / (project?.fps ?: 1f)
+                        Text("${photos.size} of ${all.size} · ${"%.1f".format(seconds)} s",
+                            Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                        if (cut.isNotEmpty()) TextButton({ viewModel.resetCut() }) { Text("Clear edit") }
+                        TextButton({ growth = true }, enabled = ready) { Text("Growth edit") }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Button({ reviewing = true }, enabled = ready && photos.isNotEmpty()) { Text("Preview") }
+                        TextButton({ showSettingsDialog = true }, enabled = ready && photos.isNotEmpty()) { Text("Options") }
+                        IconButton({
+                            photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }, enabled = ready) { Icon(Icons.Default.Add, "Add photos") }
+                    }
                 }
+            }
         }
     ) { padding ->
         Box(modifier = Modifier.padding(padding)) {
-            if (photos.isEmpty()) {
+            if (all.isEmpty()) {
                 EmptyPhotosState(modifier = Modifier.fillMaxSize())
+                Button({
+                    photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }, modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp)) { Text("Choose photos") }
             } else {
                 LazyVerticalStaggeredGrid(
                     columns = StaggeredGridCells.Adaptive(minSize = 120.dp),
@@ -268,14 +288,15 @@ fun ProjectDetailScreen(
                         val isSelected = selectedPhotoIds.contains(photo.id)
                         PhotoItem(
                             photo = photo,
-                            isFirst = index == 0,
-                            isLast = index == photos.lastIndex,
+                            isFirst = cut.isNotEmpty() || index == 0,
+                            isLast = cut.isNotEmpty() || index == photos.lastIndex,
                             isSelected = isSelected,
                             inSelectionMode = selectedPhotoIds.isNotEmpty(),
                             onMoveUp = { viewModel.movePhoto(photo, true) },
                             onMoveDown = { viewModel.movePhoto(photo, false) },
-                            onDelete = { viewModel.deletePhoto(photo) },
-                            onToggleSelection = { viewModel.toggleSelection(photo.id) },
+                            onDelete = { if (cut.isEmpty()) viewModel.deletePhoto(photo) else viewModel.omit(photo.id) },
+                            editingCut = cut.isNotEmpty(),
+                            onToggleSelection = { if (cut.isEmpty()) viewModel.toggleSelection(photo.id) },
                             onClick = { selectedPhotoForEditing = photo }
                         )
                     }
@@ -294,12 +315,15 @@ fun ProjectDetailScreen(
         var index by remember { mutableIntStateOf(0) }
         var playing by remember { mutableStateOf(false) }
         val photo = photos[index.coerceIn(0, photos.lastIndex)]
-        val frame by produceState<android.graphics.Bitmap?>(null, photo, current) {
-            value = null
-            value = viewModel.previewFrame(photo, current)
+        var frame by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+        var readyId by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(photo, current) {
+            readyId = null
+            frame = viewModel.previewFrame(photo, current)
+            readyId = photo.id
         }
-        LaunchedEffect(playing, photo, frame) {
-            if (playing && frame != null) {
+        LaunchedEffect(playing, photo, readyId) {
+            if (playing && readyId == photo.id) {
                 kotlinx.coroutines.delay((1000f / current.fps).toLong())
                 index = (index + 1) % photos.size
             }
@@ -307,7 +331,18 @@ fun ProjectDetailScreen(
         AlertDialog(onDismissRequest = { reviewing = false }, title = { Text("Frame ${index + 1} of ${photos.size}") },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    frame?.let { Image(it.asImageBitmap(), "Aligned frame", modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp)) }
+                    if (readyId == photo.id && frame == null) Text("Photo unavailable")
+                    androidx.compose.animation.Crossfade(
+                        targetState = frame,
+                        animationSpec = androidx.compose.animation.core.tween(
+                            if (playing && cut.isNotEmpty() && !current.exportAsGif && current.fps <= 10f) 66 else 0),
+                        label = "Portrait transition"
+                    ) { bitmap ->
+                        bitmap?.let { Image(it.asImageBitmap(), "Aligned frame", modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp)) }
+                    }
+                    Text(photo.timestamp.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy")))
+                    if (photos.size > 1) Slider(value = index.coerceIn(0, photos.lastIndex).toFloat(),
+                        onValueChange = { playing = false; index = it.toInt() }, valueRange = 0f..photos.lastIndex.toFloat())
                     if (!photo.isProcessed) Text("Review this frame. A centred crop is used until a face is selected.")
                     Row {
                         TextButton(onClick = { playing = false; index-- }, enabled = index > 0) { Text("Back") }
@@ -882,7 +917,7 @@ fun FaceSelectionDialog(
                                     containerColor = MaterialTheme.colorScheme.secondary
                                 )
                             ) {
-                                Text("Update This Photo")
+                                Text("Confirm face")
                             }
                         }
                     }
@@ -896,6 +931,7 @@ fun FaceSelectionDialog(
 @Composable
 fun PhotoItem(
     photo: Photo,
+    editingCut: Boolean = false,
     isFirst: Boolean,
     isLast: Boolean,
     isSelected: Boolean,
@@ -927,7 +963,7 @@ fun PhotoItem(
             )
     ) {
         Image(
-            painter = rememberAsyncImagePainter(model = photo.originalUri),
+            painter = rememberAsyncImagePainter(model = ImageRequest.Builder(LocalContext.current).data(photo.originalUri).size(420).build()),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
@@ -986,7 +1022,7 @@ fun PhotoItem(
                     )
                 }
                 IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Default.Delete, "Delete", tint = Color.Red)
+                    if (editingCut) Text("Skip", color = Color.White) else Icon(Icons.Default.Delete, "Delete", tint = Color.Red)
                 }
             }
         }
