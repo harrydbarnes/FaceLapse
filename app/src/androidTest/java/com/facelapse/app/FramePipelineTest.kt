@@ -52,10 +52,11 @@ class FramePipelineTest {
             }
             val video = File(dir, "result.mp4")
             val generator = VideoGenerator(context, loader)
-            assertTrue(generator.generateVideo(photos, video, true, 40, "EEE dd.MM.yyyy", 2f, 320, 320, null, .4f, smooth = true) {})
+            assertTrue(generator.generateVideo(photos, video, true, 40, "EEE dd.MM.yyyy", 2f, 320, 320, null, .4f, smooth = true, piano = com.facelapse.app.domain.Piano.FIRST) {})
             val reader = MediaMetadataRetriever()
             try {
                 reader.setDataSource(video.path)
+                assertEquals("yes", reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO))
                 assertEquals("320", reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH))
                 val duration = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
                 assertTrue("duration=$duration", duration in 1450..1550)

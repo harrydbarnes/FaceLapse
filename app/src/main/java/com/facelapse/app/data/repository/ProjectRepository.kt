@@ -55,7 +55,8 @@ class ProjectRepository @Inject constructor(
 
     suspend fun deleteProject(project: Project) {
         projectDao.deleteProject(project.toEntity())
-        context.getSharedPreferences("growth", android.content.Context.MODE_PRIVATE).edit().remove(project.id).apply()
+        context.getSharedPreferences("growth", android.content.Context.MODE_PRIVATE).edit().remove(project.id)
+            .remove("pace-${project.id}").remove("piano-${project.id}").apply()
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { sourceDirectory(project.id).deleteRecursively() }
     }
 

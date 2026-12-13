@@ -81,19 +81,19 @@ class VideoGenerator @Inject constructor(
 
     suspend fun generateGif(photos: List<Photo>, outputFile: File, isDateOverlayEnabled: Boolean,
         dateFontSize: Int, dateFormat: String, fps: Float, targetWidth: Int, targetHeight: Int,
-        faceScale: Float, progress: (String) -> Unit): Boolean = withContext(Dispatchers.IO) {
+        faceScale: Float, pace: Pace = Pace.STEADY, progress: (String) -> Unit): Boolean = withContext(Dispatchers.IO) {
         outputFile.outputStream().buffered().use { output ->
             val encoder = AnimatedGifEncoder()
             check(encoder.start(output))
             encoder.setRepeat(0)
-            encoder.setDelay((1000f / fps).toInt())
+            val holds = pace.holds(photos.size, fps, gif = true)
             var count = 0
             for ((index, photo) in photos.withIndex()) {
                 currentCoroutineContext().ensureActive()
                 progress("Rendering frame ${index + 1} of ${photos.size}")
                 val frame = renderFrame(photo, targetWidth, targetHeight, faceScale, isDateOverlayEnabled, dateFontSize, dateFormat)
                     ?: error("Photo ${index + 1} is unavailable")
-                try { check(encoder.addFrame(frame)); count++ } finally { frame.recycle() }
+                try { encoder.setDelay(holds[index].toInt()); check(encoder.addFrame(frame)); count++ } finally { frame.recycle() }
             }
             encoder.finish() && count > 0
         }
@@ -102,11 +102,12 @@ class VideoGenerator @Inject constructor(
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     suspend fun generateVideo(photos: List<Photo>, outputFile: File, isDateOverlayEnabled: Boolean,
         dateFontSize: Int, dateFormat: String, fps: Float, targetWidth: Int, targetHeight: Int,
-        audioUri: Uri?, faceScale: Float, smooth: Boolean = false, progress: (String) -> Unit): Boolean = withContext(Dispatchers.IO) {
+        audioUri: Uri?, faceScale: Float, smooth: Boolean = false,
+        pace: Pace = Pace.STEADY, piano: Piano? = null, progress: (String) -> Unit): Boolean = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "frames-${UUID.randomUUID()}")
         check(dir.mkdir())
         try {
-            val durationMs = (1000.0 / fps).toLong()
+            val holds = pace.holds(photos.size, fps)
             val frames = mutableListOf<EditedMediaItem>()
             fun append(bitmap: Bitmap, name: String, ms: Long) {
                 val file = File(dir, name)
@@ -122,6 +123,7 @@ class VideoGenerator @Inject constructor(
                     ?: error("Photo ${index + 1} is unavailable")
                 try {
                     // Borrow one 30 fps frame from each incoming portrait, preserving total duration.
+                    val durationMs = holds[index]
                     val blend = smooth && index > 0 && durationMs >= 100
                     if (blend) {
                         val previous = android.graphics.BitmapFactory.decodeFile(
@@ -138,16 +140,22 @@ class VideoGenerator @Inject constructor(
             }
             if (frames.isEmpty()) return@withContext false
             val sequences = mutableListOf(EditedMediaItemSequence.withVideoFrom(frames))
-            audioUri?.let {
+            val soundtrack = if (piano == null) audioUri else {
+                progress("Scoring ${piano.title}")
+                val wav = File(dir, "score.wav")
+                writeScore(wav, holds, piano)
+                Uri.fromFile(wav)
+            }
+            soundtrack?.let {
                 val audio = MediaItem.Builder().setUri(it).setClippingConfiguration(
-                    MediaItem.ClippingConfiguration.Builder().setEndPositionMs(durationMs * photos.size).build()).build()
+                    MediaItem.ClippingConfiguration.Builder().setEndPositionMs(holds.sum()).build()).build()
                 sequences.add(EditedMediaItemSequence.withAudioFrom(listOf(EditedMediaItem.Builder(audio).setRemoveVideo(true).build())))
             }
             progress("Encoding MP4")
             val composition = Composition.Builder(sequences).build()
             withContext(Dispatchers.Main) {
                 suspendCancellableCoroutine { continuation ->
-                    val transformer = Transformer.Builder(context).setVideoMimeType(MimeTypes.VIDEO_H264)
+                    val transformer = Transformer.Builder(context).setAudioMimeType(MimeTypes.AUDIO_AAC).setVideoMimeType(MimeTypes.VIDEO_H264)
                         .addListener(object : Transformer.Listener {
                             override fun onCompleted(composition: Composition, exportResult: ExportResult) { continuation.resume(true) }
                             override fun onError(composition: Composition, result: ExportResult, exception: ExportException) {

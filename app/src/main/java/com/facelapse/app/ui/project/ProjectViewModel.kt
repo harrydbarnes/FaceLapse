@@ -1,5 +1,7 @@
 package com.facelapse.app.ui.project
 
+import com.facelapse.app.domain.Pace
+import com.facelapse.app.domain.Piano
 import com.facelapse.app.domain.Interval
 import com.facelapse.app.domain.analyse
 import com.facelapse.app.domain.autoInterval
@@ -69,6 +71,8 @@ class ProjectViewModel @Inject constructor(
 
     fun setProjectId(id: String) {
         if (_projectId.value != id) {
+            pace.value = Pace.values().firstOrNull { it.name == edits.getString("pace-$id", null) } ?: Pace.STEADY
+            piano.value = Piano.values().firstOrNull { it.name == edits.getString("piano-$id", null) }
             activeCut.value = edits.getString(id, null)?.split(',').orEmpty()
             _projectId.value = id
         }
@@ -144,6 +148,16 @@ class ProjectViewModel @Inject constructor(
     }
 
     private val edits = appContext.getSharedPreferences("growth", Context.MODE_PRIVATE)
+    val pace = MutableStateFlow(Pace.STEADY)
+    val piano = MutableStateFlow<Piano?>(null)
+
+    fun setMusic(timing: Pace, piece: Piano?) {
+        val id = projectId ?: return
+        edits.edit().putString("pace-$id", timing.name).putString("piano-$id", piece?.name).apply()
+        pace.value = timing
+        piano.value = piece
+    }
+
     private val activeCut = MutableStateFlow<List<String>>(emptyList())
     val cut = activeCut.asStateFlow()
 
@@ -506,6 +520,7 @@ class ProjectViewModel @Inject constructor(
                         dateFontSize = dateFontSize,
                         dateFormat = dateFormat,
                         fps = project.fps,
+                        pace = pace.value,
                         targetWidth = targetWidth,
                         targetHeight = targetHeight,
                         faceScale = project.faceScale, progress = { progress.value = it }
@@ -522,9 +537,11 @@ class ProjectViewModel @Inject constructor(
                         dateFontSize = dateFontSize,
                         dateFormat = dateFormat,
                         fps = project.fps,
+                        pace = pace.value,
                         targetWidth = targetWidth,
                         targetHeight = targetHeight,
                         audioUri = audioUri,
+                        piano = piano.value,
                         smooth = cut.value.isNotEmpty(),
                         faceScale = project.faceScale, progress = { progress.value = it }
                     )
