@@ -4,11 +4,23 @@ Make a face-aligned timelapse from photos you already have. Choose a year of bab
 
 ## From photos to video
 
-1. Choose **Import photos** on the home screen or **Choose photos** in the skippable introduction. Android opens its system picker. Google Photos appears when the device and selected cloud media provider support it. Cloud-only originals must be available to download.
+1. Choose **Create timelapse** on the home screen or **Choose photos** in the skippable introduction. Android opens its system picker. Google Photos appears when the device and selected cloud media provider support it. Cloud-only originals must be available to download.
 2. FaceLapse copies readable photos into private storage and aligns faces on-device. The first face is selected by size, then subsequent faces by proximity to the previous face. For group photos, open the frame or face review and select the intended face. A frame without a detection uses a centred crop.
 3. Photos are ordered by EXIF capture date, then provider capture date when available. Import time is the fallback. Arrow controls reorder individual photos. Once the timeline is manually out of date order, additional imports append. Tap the project title to rename it. Swipe a project on the home screen to delete it.
-4. Use **Preview** to play the sequence, step through frames, correct the face and choose MP4 resolution. **Export options** controls aspect ratio, face size, date overlay, speed and output format. Audio is optional for video. Preview frames and encoded frames use the same crop and date renderer. Interactive preview also spends time decoding each image, so playback can be slower than the finished file.
+4. Use the filmstrip to play the sequence, step through frames, correct the face and choose MP4 resolution. **Format → Framing, speed and file type** controls aspect ratio, face size, date overlay, speed and output format. Audio is optional for video. Preview frames and encoded frames use the same crop and date renderer. Interactive preview also spends time decoding each image, so playback can be slower than the finished file.
 5. **Export** renders a local H.264 MP4 or animated GIF. The resulting player previews the actual file. **Save** writes to a destination chosen with Android's document picker. **Share** grants the destination app temporary read access. Keep the app open during processing. Cancel and retry from the project if needed.
+
+### Editing a film
+
+Open an album or tap its play button. Scrub the centred filmstrip, tap a frame to jump, or hold a thumbnail and drag to change the order. The comparison button switches between the original photo and the aligned frame.
+
+* **Photos** adds pictures, opens the review grid or creates a Growth edit.
+* **Align** lets you choose a face, review group shots and adjust the crop with two fingers. Apply crop saves the adjustment for preview and export.
+* **Style** applies one of six editable combinations of timing, face size, music and dates. Applying a preset replaces those choices and starts playback.
+* **Music** controls pacing, piano scores and other audio. GIFs are silent.
+* **Format** selects MP4 resolution and opens the remaining output settings.
+
+Settings offers wallpaper colours on Android 12 and newer. The default indigo palette follows the system light or dark preference.
 
 ## Storage and privacy
 
@@ -53,12 +65,12 @@ For a local signed build, set `SIGNING_STORE` (absolute keystore path), `SIGNING
 
 Select images in Google Photos and share them to FaceLapse to start a project, or use the Android picker to add photos to an existing project. Check the selected face in group photos first. **Growth edit** chooses one aligned portrait per populated day, Monday-based week or calendar month in capture order. Choose an optional favourite to keep it and favour similar colours around the edges of other photos. This is a visual approximation. It cannot identify people or places. Missing dates can put photos in the wrong period.
 
-Use **Skip** to omit a chosen frame, **Preview** to scrub and **Clear edit** to restore the full timeline. The selected sequence is saved on this device. Adding photos preserves the selection. Rebuild it with Growth edit to include new pictures and confirmed group portraits. Clear edit removes the saved selection and leaves every source photo intact.
+Use **Skip** to omit a chosen frame, the filmstrip to scrub and **Clear edit** to restore the full timeline. The selected sequence is saved on this device. Adding photos preserves the selection. Rebuild it with Growth edit to include new pictures and confirmed group portraits. Clear edit removes the saved selection and leaves every source photo intact.
 
 New projects with a complete first batch of 12 or more photos automatically try a daily, weekly or monthly edit based on the spread of dates. At least two populated periods are needed. Group shots with multiple detected faces wait for confirmation. Use Choose faces or open a specific picture, then rebuild. On older projects run Align faces once to collect eye positions and flag groups. Eye alignment levels modest head tilts and keeps the crop within the picture. Missing or implausible eye landmarks use the original crop. Growth MP4s at up to 10 fps include a brief blended frame per change. This requires additional temporary storage. For a first pass try weekly at 5 fps in portrait MP4.
 
 ## Pace and music
 
-Tap the speaker or open Preview and choose Pace and music. Steady uses one speed. Gentle rise, Ballad and Time flies hold the opening and closing pictures and accelerate through the middle. Options sets peak speed. Pacing and piano choices save immediately per project.
+Open Music in the editor. Steady uses one speed. Gentle rise, Ballad and Time flies hold the opening and closing pictures and accelerate through the middle. Options sets peak speed. Pacing and piano choices save immediately per project.
 
 First light, Little footsteps and Afterglow are original synthesised piano arrangements. Listen renders the score locally. Main notes follow selected photo changes and the last chord starts on the last photo. MP4 includes the score. Interactive frame preview is silent and decoding can slow it down. Play the exported result for the combined film. GIF uses the speed curve without sound. Other audio files keep their original timing.

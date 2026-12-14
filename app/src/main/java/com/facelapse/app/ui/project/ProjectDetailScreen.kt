@@ -214,7 +214,7 @@ fun ProjectDetailScreen(
                         grid = { grid = true }, growth = { growth = true },
                         edit = { selectedPhotoForEditing = it }, audit = { onNavigateToFaceAudit(current.id) },
                         music = { showAudioPickerDialog = true }, format = { showSettingsDialog = true },
-                        clearAudio = { audioUri = null },
+                        audioUri = audioUri, clearAudio = { audioUri = null },
                         add = { photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                         group = groups.firstOrNull(), groupCount = groups.size)
                 }

@@ -78,7 +78,7 @@ fun Album(project: Project, vm: HomeViewModel, open: () -> Unit, play: () -> Uni
                     Icon(Icons.Rounded.PlayArrow, "Play ${project.name}")
                 }
                 Row(Modifier.align(Alignment.BottomStart).padding(16.dp), horizontalArrangement = Arrangement.spacedBy((-10).dp)) {
-                    photos.distinctBy { it.id }.let { frames ->
+                    photos.let { frames ->
                         listOf(0, frames.size / 2, frames.lastIndex).distinct().forEach { index ->
                             val shape = RoundedCornerShape(14.dp)
                             AsyncImage(frames[index].originalUri, null, Modifier.size(44.dp).clip(shape)
@@ -98,7 +98,7 @@ fun Album(project: Project, vm: HomeViewModel, open: () -> Unit, play: () -> Uni
                     Text("${photos.size} photos · ${"%.1f".format(duration)} s", color = MaterialTheme.colorScheme.primary)
                 } else Text("Add your first photo")
             }
-            IconButton(remove) { Icon(Icons.Rounded.MoreHoriz, "Delete ${project.name}") }
+            IconButton(remove) { Icon(Icons.Rounded.DeleteOutline, "Delete ${project.name}") }
         }
     }
 }

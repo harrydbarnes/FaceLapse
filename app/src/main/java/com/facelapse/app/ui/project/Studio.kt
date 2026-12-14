@@ -50,7 +50,7 @@ private enum class Style(val title: String, val pace: Pace, val music: Piano?, v
 fun Studio(vm: ProjectViewModel, project: Project, photos: List<Photo>, holds: List<Long>,
            autoplay: Boolean, consumePlay: () -> Unit, grid: () -> Unit, growth: () -> Unit,
            edit: (Photo) -> Unit, audit: () -> Unit, music: () -> Unit, format: () -> Unit,
-           clearAudio: () -> Unit, add: () -> Unit, group: Photo?, groupCount: Int) {
+           audioUri: android.net.Uri?, clearAudio: () -> Unit, add: () -> Unit, group: Photo?, groupCount: Int) {
     if (photos.isEmpty()) {
         Button(vm::resetCut) { Text("Restore all photos") }
         return
@@ -88,14 +88,59 @@ fun Studio(vm: ProjectViewModel, project: Project, photos: List<Photo>, holds: L
         frame = vm.previewFrame(photo, project)
         loaded = photo.id
     }
-    LaunchedEffect(playing, holds, photos) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val piano by vm.piano.collectAsStateWithLifecycle()
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) playing = false
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(playing, holds, photos, piano, audioUri) {
         if (playing) {
-            val start = android.os.SystemClock.elapsedRealtime()
-            var elapsed = 0L
-            while (true) {
-                elapsed += holds[cursor.coerceIn(holds.indices)]
-                delay((start + elapsed - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(1))
-                cursor = (cursor + 1) % photos.size
+            val score = piano
+            var temp: java.io.File? = null
+            var player: android.media.MediaPlayer? = null
+            try {
+                if (!project.exportAsGif && (score != null || audioUri != null)) {
+                    try {
+                        val audio = android.media.MediaPlayer()
+                        player = audio
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            if (score != null) {
+                                val file = java.io.File.createTempFile("preview-", ".wav", context.cacheDir)
+                                temp = file
+                                com.facelapse.app.domain.writeScore(file, holds, score)
+                                audio.setDataSource(file.path)
+                            } else audio.setDataSource(context, requireNotNull(audioUri))
+                            audio.prepare()
+                        }
+                        audio.seekTo(holds.take(index).sum().toInt())
+                        audio.start()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        player?.release()
+                        player = null
+                        vm.message.value = "Audio unavailable. Playing silently."
+                    }
+                }
+                val start = android.os.SystemClock.elapsedRealtime()
+                var elapsed = 0L
+                while (true) {
+                    elapsed += holds[cursor.coerceIn(holds.indices)]
+                    delay((start + elapsed - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(1))
+                    cursor = (cursor + 1) % photos.size
+                    if (cursor == 0) {
+                        player?.seekTo(0)
+                        player?.start()
+                    }
+                }
+            } finally {
+                player?.release()
+                temp?.delete()
             }
         }
     }
@@ -107,7 +152,7 @@ fun Studio(vm: ProjectViewModel, project: Project, photos: List<Photo>, holds: L
             .background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
             if (original) AsyncImage(photo.originalUri, "Original photo", Modifier.fillMaxSize())
             else if (loaded == photo.id && frame == null) Text("Photo unavailable")
-            else Crossfade(frame, animationSpec = tween(if (playing && cut.isNotEmpty() && !project.exportAsGif) 66 else 0),
+            else Crossfade(frame, animationSpec = tween(if (playing && cut.isNotEmpty() && !project.exportAsGif && project.fps <= 10f) 66 else 0),
                 label = "Film") { image ->
                 image?.let {
                     Image(it.asImageBitmap(), "Frame ${index + 1} of ${photos.size}", Modifier.fillMaxSize())
