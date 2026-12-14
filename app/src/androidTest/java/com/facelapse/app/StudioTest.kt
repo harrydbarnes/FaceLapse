@@ -29,9 +29,11 @@ class StudioTest {
         }
         val other = source.copyTo(File(context.cacheDir, "studio-second.jpg"), overwrite = true)
         val uri = Uri.fromFile(source)
-        val result = Intent().setClipData(ClipData.newRawUri("portraits", uri).apply {
-            addItem(ClipData.Item(Uri.fromFile(other)))
-        })
+        val result = Intent().apply {
+            clipData = ClipData.newRawUri("portraits", uri).apply {
+                addItem(ClipData.Item(Uri.fromFile(other)))
+            }
+        }
         val monitor = object : Instrumentation.ActivityMonitor() {
             override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
                 if (intent.action == "android.provider.action.PICK_IMAGES" || intent.action == Intent.ACTION_OPEN_DOCUMENT) {
