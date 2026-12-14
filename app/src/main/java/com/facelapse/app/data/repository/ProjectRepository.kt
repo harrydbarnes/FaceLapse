@@ -83,6 +83,15 @@ class ProjectRepository @Inject constructor(
         photoDao.insertPhoto(photo.copy(sortOrder = order).toEntity())
     }
 
+    suspend fun reorder(projectId: String, ids: List<String>) = database.withTransaction {
+        val rows = photoDao.getPhotosForProjectList(projectId).associateBy { it.id }
+        if (rows.keys != ids.toSet() || rows.size != ids.size) return@withTransaction
+        ids.forEachIndexed { index, id ->
+            val row = rows.getValue(id)
+            if (row.sortOrder != index) photoDao.updatePhoto(row.copy(sortOrder = index))
+        }
+    }
+
     suspend fun movePhoto(photo: Photo, moveUp: Boolean) = database.withTransaction {
         val rows = photoDao.getPhotosForProjectList(photo.projectId)
         val i = rows.indexOfFirst { it.id == photo.id }

@@ -82,6 +82,8 @@ import java.text.DecimalFormat
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun ProjectDetailScreen(
+    autoplay: Boolean,
+    consumePlay: () -> Unit,
     viewModel: ProjectViewModel,
     onBackClick: () -> Unit,
     onNavigateToFaceAudit: (String) -> Unit = {},
@@ -102,7 +104,11 @@ fun ProjectDetailScreen(
     val selectedPhotoIds by viewModel.selectedPhotoIds.collectAsStateWithLifecycle()
     val exportResult by viewModel.exportResult.collectAsStateWithLifecycle()
 
-    var reviewing by remember { mutableStateOf(false) }
+    var grid by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(grid) {
+        viewModel.clearSelection()
+        grid = false
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val message by viewModel.message.collectAsStateWithLifecycle()
@@ -182,98 +188,16 @@ fun ProjectDetailScreen(
                         )
                     },
                     navigationIcon = {
-                        IconButton(onClick = onBackClick) {
+                        IconButton(onClick = { if (grid) grid = false else onBackClick() }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
                     },
                     actions = {
-                        // Standard Top Bar Actions
-                        ActionTooltip(tooltip = stringResource(R.string.action_align_faces)) {
-                            IconButton(
-                                onClick = { viewModel.processFaces() },
-                                enabled = !isProcessing && photos.isNotEmpty()
-                            ) {
-                                Icon(
-                                    Icons.Default.Face,
-                                    contentDescription = stringResource(R.string.action_align_faces)
-                                )
-                            }
-                        }
-                        // Face Audit
-                        ActionTooltip(tooltip = stringResource(R.string.action_view_detected_faces)) {
-                            IconButton(
-                                onClick = { project?.id?.let { onNavigateToFaceAudit(it) } },
-                                enabled = !isProcessing && photos.isNotEmpty()
-                            ) {
-                                Icon(
-                                    Icons.Default.AccountBox,
-                                    contentDescription = stringResource(R.string.action_view_detected_faces)
-                                )
-                            }
-                        }
-                        ActionTooltip(tooltip = "Pace and music") {
-                            IconButton(
-                                onClick = { showAudioPickerDialog = true },
-                                enabled = !isGenerating && !isProcessing && photos.isNotEmpty()
-                            ) {
-                                Icon(
-                                    imageVector = if (audioUri != null || piano != null) Icons.Default.CheckCircle else Icons.AutoMirrored.Filled.VolumeUp,
-                                    contentDescription = "Pace and music",
-                                    tint = if (audioUri != null || piano != null) MaterialTheme.colorScheme.primary else LocalContentColor.current
-                                )
-                            }
-                        }
-                        ActionTooltip(tooltip = stringResource(R.string.action_project_settings)) {
-                            IconButton(
-                                onClick = { showSettingsDialog = true },
-                                enabled = !isGenerating && !isProcessing && photos.isNotEmpty()
-                            ) {
-                                Icon(
-                                    Icons.Default.Settings,
-                                    contentDescription = stringResource(R.string.action_project_settings)
-                                )
-                            }
-                        }
-                        ActionTooltip(tooltip = stringResource(R.string.action_share_project)) {
-                            IconButton(
-                                onClick = { viewModel.exportVideo(context, audioUri) },
-                                enabled = !isGenerating && !isProcessing && photos.isNotEmpty()
-                            ) {
-                                Icon(
-                                    Icons.Default.Share,
-                                    contentDescription = stringResource(R.string.action_share_project)
-                                )
-                            }
-                        }
+                        if (grid) TextButton({ grid = false }) { Text("Done") }
+                        else Button({ viewModel.exportVideo(context, audioUri) },
+                            enabled = !isProcessing && !isGenerating && photos.isNotEmpty()) { Text("Export") }
                     }
                 )
-            }
-        },
-        bottomBar = {
-            if (all.isNotEmpty()) Surface(tonalElevation = 3.dp) {
-                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp)) {
-                    val ready = !isGenerating && !isProcessing
-                    val groups = remember(all) { all.filter { it.needsChoice == true } }
-                    if (groups.isNotEmpty()) {
-                        TextButton({ selectedPhotoForEditing = groups.first() }, enabled = ready) {
-                            Text("Choose faces · ${groups.size} group photos")
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        val seconds = holds.sum() / 1000f
-                        Text("${photos.size} of ${all.size} · ${"%.1f".format(seconds)} s",
-                            Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-                        if (cut.isNotEmpty()) TextButton({ viewModel.resetCut() }) { Text("Clear edit") }
-                        TextButton({ growth = true }, enabled = ready) { Text("Growth edit") }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Button({ reviewing = true }, enabled = ready && photos.isNotEmpty()) { Text("Preview") }
-                        TextButton({ showSettingsDialog = true }, enabled = ready && photos.isNotEmpty()) { Text("Options") }
-                        IconButton({
-                            photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        }, enabled = ready) { Icon(Icons.Default.Add, "Add photos") }
-                    }
-                }
             }
         }
     ) { padding ->
@@ -283,7 +207,18 @@ fun ProjectDetailScreen(
                 Button({
                     photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }, modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp)) { Text("Choose photos") }
-            } else {
+            } else if (!grid && !isProcessing && !isGenerating && exportResult == null) {
+                val groups = remember(all) { all.filter { it.needsChoice == true } }
+                project?.let { current ->
+                    Studio(viewModel, current, photos, holds, autoplay, consumePlay,
+                        grid = { grid = true }, growth = { growth = true },
+                        edit = { selectedPhotoForEditing = it }, audit = { onNavigateToFaceAudit(current.id) },
+                        music = { showAudioPickerDialog = true }, format = { showSettingsDialog = true },
+                        clearAudio = { audioUri = null },
+                        add = { photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        group = groups.firstOrNull(), groupCount = groups.size)
+                }
+            } else if (grid) {
                 LazyVerticalStaggeredGrid(
                     columns = StaggeredGridCells.Adaptive(minSize = 120.dp),
                     contentPadding = PaddingValues(4.dp),
@@ -310,61 +245,9 @@ fun ProjectDetailScreen(
             }
 
             if (isProcessing || isGenerating) {
-                AlertDialog(onDismissRequest = {}, title = { Text(if (isGenerating) "Creating timelapse" else "Preparing photos") },
-                    text = { Column { CircularProgressIndicator(); Text(progress ?: "Aligning faces") } },
-                    confirmButton = { TextButton(onClick = viewModel::cancelWork) { Text("Cancel") } })
+                Processing(all, progress ?: if (isGenerating) "Creating your film" else "Preparing photos", viewModel::cancelWork)
             }
         }
-    }
-
-    if (reviewing && photos.isNotEmpty()) project?.let { current ->
-        var index by remember { mutableIntStateOf(0) }
-        var playing by remember { mutableStateOf(false) }
-        val photo = photos[index.coerceIn(0, photos.lastIndex)]
-        var frame by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
-        var readyId by remember { mutableStateOf<String?>(null) }
-        LaunchedEffect(photo, current) {
-            readyId = null
-            frame = viewModel.previewFrame(photo, current)
-            readyId = photo.id
-        }
-        LaunchedEffect(playing, photo, readyId) {
-            if (playing && readyId == photo.id) {
-                kotlinx.coroutines.delay(holds[index.coerceIn(0, holds.lastIndex)])
-                index = (index + 1) % photos.size
-            }
-        }
-        AlertDialog(onDismissRequest = { reviewing = false }, title = { Text("Frame ${index + 1} of ${photos.size}") },
-            text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    if (readyId == photo.id && frame == null) Text("Photo unavailable")
-                    androidx.compose.animation.Crossfade(
-                        targetState = frame,
-                        animationSpec = androidx.compose.animation.core.tween(
-                            if (playing && cut.isNotEmpty() && !current.exportAsGif && current.fps <= 10f) 66 else 0),
-                        label = "Portrait transition"
-                    ) { bitmap ->
-                        bitmap?.let { Image(it.asImageBitmap(), "Aligned frame", modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp)) }
-                    }
-                    Text(photo.timestamp.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy")))
-                    if (photos.size > 1) Slider(value = index.coerceIn(0, photos.lastIndex).toFloat(),
-                        onValueChange = { playing = false; index = it.toInt() }, valueRange = 0f..photos.lastIndex.toFloat())
-                    if (!photo.isProcessed) Text("Review this frame. A centred crop is used until a face is selected.")
-                    Row {
-                        TextButton(onClick = { playing = false; index-- }, enabled = index > 0) { Text("Back") }
-                        TextButton(onClick = { playing = !playing }) { Text(if (playing) "Pause" else "Play") }
-                        TextButton(onClick = { playing = false; index++ }, enabled = index < photos.lastIndex) { Text("Next") }
-                    }
-                    TextButton(onClick = { reviewing = false; showAudioPickerDialog = true }) {
-                        Text("${pace.title} · ${piano?.title ?: "Pace and music"}")
-                    }
-                    TextButton(onClick = { reviewing = false; selectedPhotoForEditing = photo }) { Text("Correct face") }
-                    val quality by viewModel.shortSide.collectAsStateWithLifecycle()
-                    TextButton(onClick = { viewModel.setQuality(if (quality == 1080) 720 else 1080) }) { Text("MP4 quality: ${quality}p") }
-                }
-            },
-            confirmButton = { Button(onClick = { reviewing = false; viewModel.exportVideo(context, audioUri) }) { Text("Export") } },
-            dismissButton = { TextButton(onClick = { reviewing = false }) { Text("Close") } })
     }
 
     // FACE SELECTION DIALOG
@@ -445,27 +328,6 @@ fun ProjectDetailScreen(
                 viewModel.shareFile(context, result.uri, result.mimeType)
             }
         )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ActionTooltip(
-    tooltip: String,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
-) {
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-        tooltip = {
-            PlainTooltip {
-                Text(tooltip)
-            }
-        },
-        state = rememberTooltipState(),
-        modifier = modifier
-    ) {
-        content()
     }
 }
 

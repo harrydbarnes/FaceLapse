@@ -15,6 +15,7 @@ import com.facelapse.app.domain.*
 import java.io.File
 import kotlinx.coroutines.*
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SoundtrackDialog(
     count: Int, fps: Float, gif: Boolean, pace: Pace, piano: Piano?, hasAudio: Boolean,
@@ -54,9 +55,9 @@ fun SoundtrackDialog(
             }
         }
     }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Pace and music") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+            Column(Modifier.fillMaxWidth().padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Pace and music", style = MaterialTheme.typography.headlineMedium)
                 Text("$count photos · ${"%.1f".format(holds.sum() / 1000.0)} seconds")
                 val colour = MaterialTheme.colorScheme.primary
                 Canvas(Modifier.fillMaxWidth().height(42.dp)) {
@@ -103,7 +104,7 @@ fun SoundtrackDialog(
                     TextButton(onSelectCustom) { Text("Choose audio file") }
                     if (hasAudio || piano != null) TextButton({ onSelectBuiltIn("none") }) { Text("Remove music") }
                 }
+                Button(onDismiss) { Text("Done") }
             }
-        },
-        confirmButton = { Button(onDismiss) { Text("Done") } })
+        }
 }
