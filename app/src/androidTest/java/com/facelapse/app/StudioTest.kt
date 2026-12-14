@@ -17,7 +17,7 @@ class StudioTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
     private fun waitFor(label: String) {
-        ui.waitUntil(60000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+        ui.waitUntil(60000) { ui.onAllNodesWithText(label, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun welcomeToFilmstripAndExport() {
@@ -47,25 +47,26 @@ class StudioTest {
             context.getSharedPreferences("welcome", Context.MODE_PRIVATE).edit().clear().commit()
             ui.activityRule.scenario.recreate()
             waitFor("Skip")
-            ui.onNodeWithText("Skip").performClick()
-            ui.onNodeWithText("Create timelapse").performClick()
+            ui.onNodeWithText("Skip", useUnmergedTree = true).performClick()
+            waitFor("Create timelapse")
+            ui.onNodeWithText("Create timelapse", useUnmergedTree = true).performClick()
             waitFor("Style")
             source.delete()
             other.delete()
             ui.onNodeWithContentDescription("Go to frame 2").performClick()
-            ui.onNodeWithText("Style").performClick()
+            ui.onNodeWithText("Style", useUnmergedTree = true).performClick()
             waitFor("Growing Up")
-            ui.onNodeWithText("Growing Up").performClick()
+            ui.onNodeWithText("Growing Up", useUnmergedTree = true).performClick()
             ui.waitUntil(10000) { ui.onAllNodesWithContentDescription("Pause").fetchSemanticsNodes().isNotEmpty() }
             ui.onNodeWithContentDescription("Pause").performClick()
-            ui.onNodeWithText("Format").performClick()
+            ui.onNodeWithText("Format", useUnmergedTree = true).performClick()
             waitFor("720p")
-            ui.onNodeWithText("720p").performClick()
+            ui.onNodeWithText("720p", useUnmergedTree = true).performClick()
             androidx.test.espresso.Espresso.pressBack()
-            ui.waitUntil(10000) { ui.onAllNodesWithText("720p").fetchSemanticsNodes().isEmpty() }
-            ui.onNodeWithText("Export").performClick()
+            ui.waitUntil(10000) { ui.onAllNodesWithText("720p", useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+            ui.onNodeWithText("Export", useUnmergedTree = true).performClick()
             waitFor("Share")
-            ui.onNodeWithText("Save").assertExists()
+            ui.onNodeWithText("Save", useUnmergedTree = true).assertExists()
         } finally {
             instrumentation.removeMonitor(monitor)
             source.delete()
