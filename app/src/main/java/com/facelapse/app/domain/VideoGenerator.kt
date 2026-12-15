@@ -33,7 +33,7 @@ class VideoGenerator @Inject constructor(
     private val imageLoader: ImageLoader
 ) {
     suspend fun renderFrame(photo: Photo, width: Int, height: Int, faceScale: Float,
-                            date: Boolean, fontSize: Int, format: String): Bitmap? = withContext(Dispatchers.Default) {
+                            date: Boolean, fontSize: Int, format: String, ignoreCrop: Boolean = false): Bitmap? = withContext(Dispatchers.Default) {
         val loaded = imageLoader.loadOptimizedBitmap(Uri.parse(photo.originalUri), maxOf(width, height)) ?: return@withContext null
         val source = loaded.bitmap
         try {
@@ -48,6 +48,10 @@ class VideoGenerator @Inject constructor(
             Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { frame ->
                 val canvas = Canvas(frame)
                 canvas.drawColor(Color.BLACK)
+                val manual = if (ignoreCrop) Framing() else context.framing(photo.id)
+                canvas.save()
+                canvas.translate(width * manual.x, height * manual.y)
+                canvas.scale(manual.zoom, manual.zoom, width / 2f, height / 2f)
                 val filter = Paint(Paint.FILTER_BITMAP_FLAG)
                 if (faceWidth != null && photo.eyeX != null && photo.eyeY != null &&
                     photo.eyeSpan != null && photo.eyeSpan > 0 && photo.eyeTilt != null) {
@@ -63,6 +67,7 @@ class VideoGenerator @Inject constructor(
                 } else {
                     canvas.drawBitmap(source, null, RectF(left, top, left + source.width * scale, top + source.height * scale), filter)
                 }
+                canvas.restore()
                 if (date) {
                     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         color = Color.WHITE

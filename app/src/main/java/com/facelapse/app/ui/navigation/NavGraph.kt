@@ -59,6 +59,7 @@ fun HomeAdaptiveRoute(
 ) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var pending by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
+    var autoplay by remember { mutableStateOf<String?>(null) }
     val navigator = rememberListDetailPaneScaffoldNavigator<String>()
 
     // State to track if Face Audit is active within the Detail pane
@@ -84,7 +85,13 @@ fun HomeAdaptiveRoute(
                 val homeViewModel: HomeViewModel = hiltViewModel()
                 HomeScreen(
                     viewModel = homeViewModel,
+                    onPlay = { id ->
+                        autoplay = id
+                        isFaceAuditActive = false
+                        scope.launch { navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, id) }
+                    },
                     onProjectClick = { projectId ->
+                        autoplay = null
                         // Reset audit mode when selecting a project
                         isFaceAuditActive = false
                         scope.launch { navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, projectId) }
@@ -122,13 +129,17 @@ fun HomeAdaptiveRoute(
                             onBackClick = { isFaceAuditActive = false }
                         )
                     } else {
+                        androidx.compose.runtime.key(projectId) {
                         ProjectDetailScreen(
+                            autoplay = autoplay == projectId,
+                            consumePlay = { autoplay = null },
                             viewModel = projectViewModel,
                             onBackClick = { scope.launch { navigator.navigateBack() } },
                             onNavigateToFaceAudit = { isFaceAuditActive = true },
                             sharedTransitionScope = sharedTransitionScope,
                             animatedVisibilityScope = animatedVisibilityScope
                         )
+                        }
                     }
                 }
             }

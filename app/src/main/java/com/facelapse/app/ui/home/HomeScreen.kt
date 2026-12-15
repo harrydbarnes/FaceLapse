@@ -67,6 +67,7 @@ private val defaultProjectNameFormatter = DateTimeFormatter.ofPattern("MMM dd, y
 fun HomeScreen(
     viewModel: HomeViewModel = hiltViewModel(),
     onProjectClick: (String) -> Unit,
+    onPlay: (String) -> Unit,
     onImport: (String, List<android.net.Uri>) -> Unit,
     onSettingsClick: () -> Unit,
     sharedTransitionScope: SharedTransitionScope? = null,
@@ -104,11 +105,11 @@ fun HomeScreen(
             viewModel.createProject(defaultProjectNameFormatter.format(java.time.LocalDate.now())) { id -> onImport(id, batch) }
         }) { Text("Import") } },
         dismissButton = { androidx.compose.material3.TextButton(::consumeShare) { Text("Cancel") } })
-    else if (welcome) AlertDialog(onDismissRequest = ::dismissWelcome,
-        title = { Text("Your photos, one timelapse") },
-        text = { Text("In Google Photos, select pictures of one person and share to FaceLapse, or choose photos here. FaceLapse keeps a private copy on this device, lines up faces and lets you check each frame before sharing.") },
-        confirmButton = { Button(onClick = { dismissWelcome(); importPhotos() }) { Text("Choose photos") } },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = ::dismissWelcome) { Text("Skip") } })
+    else if (welcome) {
+        androidx.activity.compose.BackHandler { dismissWelcome() }
+        Welcome({ dismissWelcome(); importPhotos() }, ::dismissWelcome)
+        return
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -122,14 +123,14 @@ fun HomeScreen(
             )
         },
         floatingActionButton = {
-            androidx.compose.material3.ExtendedFloatingActionButton(onClick = importPhotos, icon = { Icon(Icons.Default.Add, null) }, text = { Text("Import photos") })
+            androidx.compose.material3.ExtendedFloatingActionButton(onClick = importPhotos, icon = { Icon(Icons.Default.Add, null) }, text = { Text("Create timelapse") })
         }
     ) { padding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 108.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             items(projects, key = { it.id }) { project ->
@@ -171,12 +172,8 @@ fun HomeScreen(
                     },
                     enableDismissFromStartToEnd = false
                 ) {
-                    ProjectItem(
-                        project = project,
-                        onClick = { onProjectClick(project.id) },
-                        sharedTransitionScope = sharedTransitionScope,
-                        animatedVisibilityScope = animatedVisibilityScope
-                    )
+                    Album(project, viewModel, { onProjectClick(project.id) },
+                        { onPlay(project.id) }, { projectToDelete = project })
                 }
             }
             if (projects.isEmpty()) {
@@ -219,49 +216,6 @@ fun HomeScreen(
                 }
             }
         )
-    }
-}
-
-@OptIn(ExperimentalSharedTransitionApi::class)
-@Composable
-fun ProjectItem(
-    project: Project,
-    onClick: () -> Unit,
-    sharedTransitionScope: SharedTransitionScope? = null,
-    animatedVisibilityScope: AnimatedVisibilityScope? = null
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp)
-        ) {
-            val titleModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-                with(sharedTransitionScope) {
-                    Modifier.sharedElement(
-                        sharedContentState = rememberSharedContentState(key = "project-title-${project.id}"),
-                        animatedVisibilityScope = animatedVisibilityScope
-                    )
-                }
-            } else Modifier
-
-            Text(
-                text = project.name,
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = titleModifier
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Created: ${project.createdAt.format(defaultProjectNameFormatter)}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
     }
 }
 
@@ -319,7 +273,7 @@ private fun EmptyProjectState(modifier: Modifier = Modifier) {
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "Import photos to create your first timelapse.",
+            text = "Choose photos here or share a selection from Google Photos.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center

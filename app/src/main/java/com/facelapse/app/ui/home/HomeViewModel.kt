@@ -16,6 +16,7 @@ class HomeViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository
 ) : ViewModel() {
     val projects = repository.getAllProjects()
+    fun photos(id: String) = repository.getPhotosForProject(id)
 
     fun createProject(name: String, onCreated: (String) -> Unit = {}) {
         viewModelScope.launch {

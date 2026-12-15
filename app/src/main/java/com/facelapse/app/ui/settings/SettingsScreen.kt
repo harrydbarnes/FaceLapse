@@ -123,6 +123,7 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(24.dp))
             Text("Photos, projects and face detection stay on this device. Deleting a project removes its imported copies.")
+            com.facelapse.app.ui.theme.WallpaperSetting()
             UpdateSettings()
         }
     }

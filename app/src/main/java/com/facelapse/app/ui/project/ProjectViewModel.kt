@@ -7,6 +7,8 @@ import com.facelapse.app.domain.analyse
 import com.facelapse.app.domain.autoInterval
 import com.facelapse.app.domain.growthCut
 import kotlinx.coroutines.ensureActive
+import com.facelapse.app.domain.framing
+import com.facelapse.app.domain.Framing
 import android.content.Context
 import android.content.Intent
 import android.graphics.PointF
@@ -410,11 +412,26 @@ class ProjectViewModel @Inject constructor(
     val shortSide = savedStateHandle.getStateFlow("shortSide", 1080)
     fun setQuality(value: Int) { savedStateHandle["shortSide"] = value }
 
-    suspend fun previewFrame(photo: Photo, project: Project): android.graphics.Bitmap? {
+    fun framing(photo: Photo) = appContext.framing(photo.id)
+
+    fun saveFraming(photo: Photo, transform: Framing) {
+        val id = photo.id
+        appContext.getSharedPreferences("framing", Context.MODE_PRIVATE).edit()
+            .putFloat("$id-z", transform.zoom).putFloat("$id-x", transform.x).putFloat("$id-y", transform.y).apply()
+    }
+
+    fun reorder(photos: List<Photo>, from: Int, to: Int) {
+        val ids = photos.map { it.id }.toMutableList()
+        ids.add(to, ids.removeAt(from))
+        if (cut.value.isNotEmpty()) saveCut(ids)
+        else viewModelScope.launch { repository.reorder(photos.first().projectId, ids) }
+    }
+
+    suspend fun previewFrame(photo: Photo, project: Project, ignoreCrop: Boolean = false): android.graphics.Bitmap? {
         val (w, h) = Project.getDimensionsForAspectRatio(project.aspectRatio)
         val format = (if (settingsRepository.showDayOfWeek.first()) "EEE " else "") + settingsRepository.dateFormat.first()
         return videoGenerator.renderFrame(photo, w / 3, h / 3, project.faceScale,
-            project.isDateOverlayEnabled, settingsRepository.dateFontSize.first(), format)
+            project.isDateOverlayEnabled && !ignoreCrop, settingsRepository.dateFontSize.first(), format, ignoreCrop)
     }
 
     fun updateProjectSettings(fps: Float, exportAsGif: Boolean, isDateOverlayEnabled: Boolean, faceScale: Float, aspectRatio: String) {
