@@ -20,6 +20,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.URL
+import java.net.HttpURLConnection
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import java.io.File
 
 private const val REPO = "harrydbarnes/FaceLapse"
@@ -43,6 +46,28 @@ private fun connection(url: String) = URL(url).openConnection().apply {
     readTimeout = 30000
 }
 
+private class ReleaseCheckFailure(message: String) : IOException(message)
+
+private fun latestRelease(): JSONObject {
+    val request = connection("https://api.github.com/repos/$REPO/releases/latest") as HttpURLConnection
+    try {
+        request.setRequestProperty("Accept", "application/vnd.github+json")
+        when (val code = request.responseCode) {
+            200 -> return request.inputStream.bufferedReader().use { JSONObject(it.readText()) }
+            404 -> throw ReleaseCheckFailure("No stable GitHub release is available yet.")
+            429 -> throw ReleaseCheckFailure("GitHub is limiting update checks. Try again later.")
+            403 -> if (request.getHeaderField("X-RateLimit-Remaining") == "0") {
+                throw ReleaseCheckFailure("GitHub is limiting update checks. Try again later.")
+            } else {
+                throw ReleaseCheckFailure("GitHub denied access to the release. Try again later.")
+            }
+            else -> throw ReleaseCheckFailure("GitHub could not return the release (HTTP $code). Try again later.")
+        }
+    } finally {
+        request.disconnect()
+    }
+}
+
 @Composable
 fun UpdateSettings() {
     val context = LocalContext.current
@@ -63,20 +88,29 @@ fun UpdateSettings() {
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    val json = connection("https://api.github.com/repos/$REPO/releases/latest").getInputStream().bufferedReader().use { JSONObject(it.readText()) }
+                    val json = latestRelease()
                     require(!json.getBoolean("draft") && !json.getBoolean("prerelease"))
                     val tag = json.getString("tag_name")
                     val parts = Regex("""v(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})""").matchEntire(tag)?.groupValues ?: error("Invalid tag")
                     if (parts[1].toInt()*1_000_000 + parts[2].toInt()*1000 + parts[3].toInt() <= BuildConfig.VERSION_CODE) return@withContext null
                     val asset = "https://github.com/$REPO/releases/download/$tag/FaceLapse.apk"
                     val assets = json.getJSONArray("assets")
-                    require((0 until assets.length()).any { assets.getJSONObject(it).getString("browser_download_url") == asset })
+                    if ((0 until assets.length()).none { assets.getJSONObject(it).getString("browser_download_url") == asset }) {
+                        throw ReleaseCheckFailure("The latest release has no FaceLapse APK. Try again once it is published.")
+                    }
                     Release(tag, json.optString("body").take(4000), asset)
                 }
                 release = result
                 status = result?.let { "${it.tag}\n${it.notes}" } ?: "Up to date"
-            } catch (_: Exception) { status = "Could not check for updates. Check your connection and retry." }
-            finally { busy = false }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ReleaseCheckFailure) {
+                status = e.message.orEmpty()
+            } catch (_: IOException) {
+                status = "Could not reach GitHub. Check your connection and retry."
+            } catch (_: Exception) {
+                status = "FaceLapse could not read the GitHub release details."
+            } finally { busy = false }
         }
     }) { Text("Check for updates") }
     release?.let { update ->
