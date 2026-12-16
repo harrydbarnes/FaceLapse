@@ -49,7 +49,7 @@ Debug APKs are under `app/build/outputs/apk/{github,play}/debug/`. Device tests 
 
 ## Release
 
-Push a stable tag of the form `vMAJOR.MINOR.PATCH` after checks pass. Each component is an integer from 0 to 999. The tag sets the version name and the version code is `major * 1000000 + minor * 1000 + patch`. Historical builds used code 1 irrespective of their tag. Compare the next code with the highest code in Play Console before tagging.
+Pushes to `main` build a signed GitHub update and publish it as a stable release. The workflow allocates the next patch version above the highest stable tag and the 1.1.0 baseline. Run **Publish FaceLapse update** on `main` to retry, or push a higher `vMAJOR.MINOR.PATCH` tag to choose the version. Each component ranges from 0 to 999. The version code is `major * 1000000 + minor * 1000 + patch`. Check the version code against Play Console before uploading the Play bundle.
 
 Configure repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS`, `ANDROID_STORE_PASSWORD` and `ANDROID_KEY_PASSWORD`. Set the repository variable `ANDROID_CERT_SHA256` to the known signing certificate fingerprint. The workflow builds a GitHub APK and Play AAB with the configured key, verifies both, checks the APK certificate, uploads the signed build artifacts and publishes the APK with generated release notes. The configured key must be accepted as the Play upload key to submit the bundle. Google Play may use a separate app signing key for installation.
 
