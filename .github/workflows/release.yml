@@ -32,7 +32,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          version_pattern='^v(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})
+          version_pattern='^v(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$'
+          latest=$( { git tag --list; printf '%s\n' v1.1.0; } | grep -E "$version_pattern" | sort -V | tail -1)
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            tag="$GITHUB_REF_NAME"
+            [[ "$tag" =~ $version_pattern && "$tag" == "$latest" ]]
+          else
+            # Skip a rerun if this commit already has a published stable release.
+            published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')
+            while IFS= read -r published_tag; do
+              [[ "$published_tag" =~ $version_pattern ]] || continue
+              if [[ "$(git rev-list -n 1 "refs/tags/$published_tag" 2>/dev/null)" == "$GITHUB_SHA" ]]; then
+                exit 0
+              fi
+            done <<< "$published"
+            IFS=. read -r major minor patch <<< "${latest#v}"
+            if (( patch < 999 )); then
+              tag="v$major.$minor.$((patch + 1))"
+            elif (( minor < 999 )); then
+              tag="v$major.$((minor + 1)).0"
+            else
+              tag="v$((major + 1)).0.0"
+            fi
+            [[ "$tag" =~ $version_pattern ]]
+          fi
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+      - name: Build and verify signed packages
+        if: steps.version.outputs.tag != ''
         env:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -80,70 +106,3 @@ jobs:
         run: |
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n signed-packages -D dist
           gh release create "$RELEASE_TAG" dist/FaceLapse.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --generate-notes --latest
-
-          latest=$( { git tag --list; printf '%s\n' v1.1.0; } | grep -E "$version_pattern" | sort -V | tail -1)
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            tag="$GITHUB_REF_NAME"
-            [[ "$tag" =~ $version_pattern && "$tag" == "$latest" ]]
-          else
-            # Skip a rerun if this commit already has a published stable release.
-            published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')
-            while IFS= read -r published_tag; do
-              [[ "$published_tag" =~ $version_pattern ]] || continue
-              if [[ "$(git rev-list -n 1 "refs/tags/$published_tag" 2>/dev/null)" == "$GITHUB_SHA" ]]; then
-                exit 0
-              fi
-            done <<< "$published"
-            IFS=. read -r major minor patch <<< "${latest#v}"
-            if (( patch < 999 )); then
-              tag="v$major.$minor.$((patch + 1))"
-            elif (( minor < 999 )); then
-              tag="v$major.$((minor + 1)).0"
-            else
-              tag="v$((major + 1)).0.0"
-            fi
-            [[ "$tag" =~ $version_pattern ]]
-          fi
-          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
-      - name: Build and verify signed packages
-        if: steps.version.outputs.tag != ''
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          SIGNING_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          SIGNING_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
-          SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          EXPECTED_CERT: ${{ vars.ANDROID_CERT_SHA256 }}
-        run: |
-          set -eu
-          umask 077
-          export SIGNING_STORE="$RUNNER_TEMP/release.keystore"
-          trap 'rm -f "$SIGNING_STORE"' EXIT
-          test -n "$KEYSTORE_B64"
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$SIGNING_STORE"
-          ./gradlew -PreleaseVersion="${GITHUB_REF_NAME#v}" testGithubDebugUnitTest testPlayDebugUnitTest lintGithubRelease lintPlayRelease assembleGithubRelease bundlePlayRelease
-          mkdir dist
-          cp app/build/outputs/apk/github/release/*.apk dist/FaceLapse.apk
-          cp app/build/outputs/bundle/playRelease/*.aab dist/FaceLapse.aab
-          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-          "$signer" verify --print-certs dist/FaceLapse.apk | tee "$RUNNER_TEMP/signer.txt"
-          actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/signer.txt")
-          test -n "$actual"
-          test "$actual" = "$(printf '%s' "$EXPECTED_CERT" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
-          jarsigner -verify dist/FaceLapse.aab | grep -F 'jar verified.'
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: signed-packages
-          path: dist/
-          if-no-files-found: error
-  publish:
-    needs: package
-    permissions:
-      actions: read
-      contents: write
-    runs-on: ubuntu-latest
-    steps:
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n signed-packages -D dist
-          gh release create "$GITHUB_REF_NAME" dist/FaceLapse.apk --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
